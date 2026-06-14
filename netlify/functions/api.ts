@@ -2524,8 +2524,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
       {
         const authHeader = event.headers?.authorization || event.headers?.Authorization;
         const statsToken = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-        const JWT_SECRET = process.env.JWT_SECRET;
-        if (!statsToken || !JWT_SECRET) {
+        const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+        if (!statsToken) {
           return {
             statusCode: 401,
             headers: { 'Content-Type': 'application/json' },
