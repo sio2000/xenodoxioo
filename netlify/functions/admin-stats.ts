@@ -2,6 +2,7 @@
  * Dedicated function for admin dashboard stats.
  * Ensures all bookings (including custom URL / offer) are counted — no path routing issues.
  */
+import './silence-logs';
 import { createClient } from "@supabase/supabase-js";
 import jwt from "jsonwebtoken";
 
@@ -178,7 +179,7 @@ export const handler = async (
       body: JSON.stringify({ success: true, data: stats }),
     };
   } catch (err: any) {
-    console.error("[admin-stats] Error:", err);
+    console.error("[admin-stats] Error:", err?.message || err);
     return {
       statusCode: 500,
       headers: { "Content-Type": "application/json" },

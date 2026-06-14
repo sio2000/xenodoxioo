@@ -1,3 +1,4 @@
+import './silence-logs';
 import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
@@ -30,7 +31,7 @@ export const handler = async (event: any) => {
     return { statusCode: 400, body: `Webhook Error: ${err.message}` };
   }
 
-  console.log("[WEBHOOK] Verified event:", stripeEvent.type, stripeEvent.id, stripeEvent.data?.object?.id);
+  console.log("[WEBHOOK] Verified event:", stripeEvent.type, stripeEvent.id);
 
   const supabase = createClient(
     process.env.SUPABASE_URL!,
@@ -43,7 +44,7 @@ export const handler = async (event: any) => {
     if (stripeEvent.type === "payment_intent.succeeded") {
       const pi = stripeEvent.data.object as Stripe.PaymentIntent;
       const chargeId = typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id;
-      console.log("[WEBHOOK] Processing payment_intent.succeeded", pi.id, "metadata:", JSON.stringify(pi.metadata || {}));
+      console.log("[WEBHOOK] Processing payment_intent.succeeded", pi.id);
       await processSuccessfulPayment(supabase, stripe, pi.id, chargeId);
     } else if (stripeEvent.type === "charge.succeeded") {
       const charge = stripeEvent.data.object as Stripe.Charge;

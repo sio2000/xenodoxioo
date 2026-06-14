@@ -9,6 +9,7 @@
  *
  * Env: STRIPE_SECRET_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (και ό,τι απαιτεί ήδη το payment.service / db).
  */
+import './silence-logs';
 import { chargeScheduledPayments } from "../../server/services/payment.service";
 
 export default async (_req?: Request) => {

@@ -1,5 +1,20 @@
+import './silence-logs';
 import { randomBytes } from 'crypto';
 import { normalizeUnitImageList } from '../../shared/normalize-unit-images';
+
+function requireJWTSecret(): string {
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET is not configured');
+  }
+  return process.env.JWT_SECRET;
+}
+
+function requireJWTRefreshSecret(): string {
+  if (!process.env.JWT_REFRESH_SECRET) {
+    throw new Error('JWT_REFRESH_SECRET is not configured');
+  }
+  return process.env.JWT_REFRESH_SECRET;
+}
 
 /** Effective max guests per unit. Small/Big Bungalow & Lykoskufi 1 = 3, Lykoskufi 2 = 5, others from DB. */
 function getEffectiveMaxGuests(unitName: string, dbMaxGuests: number): number {
@@ -16,11 +31,11 @@ export const handler = async (event: any, context: any) => {
   const requestId = Math.random().toString(36).substr(2, 9);
   const environment = process.env.NODE_ENV || 'production';
   const supabaseUrl = process.env.SUPABASE_URL || 'UNKNOWN';
-  
+
   console.log(`=== MAIN API FUNCTION CALLED ===`);
   console.log(`🆔 [${requestId}] Request ID: ${requestId}`);
   console.log(`🌍 [${requestId}] Environment: ${environment}`);
-  console.log(`🗄️ [${requestId}] Supabase URL: ${supabaseUrl}`);
+  console.log(`🗄️ [${requestId}] Supabase configured`);
   console.log(`📝 [${requestId}] ${event.httpMethod || 'GET'} ${event.path || event.rawPath || ''}`);
   
   try {
@@ -519,8 +534,7 @@ export const handler = async (event: any, context: any) => {
       }
       try {
         const jwt = await import('jsonwebtoken');
-        const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
-        const payload = jwt.verify(token, JWT_SECRET) as { userId: string; email?: string };
+        const payload = jwt.verify(token, requireJWTSecret()) as { userId: string; email?: string };
         const qs = event.queryStringParameters || {};
         const page = parseInt(qs.page || '1', 10);
         const pageSize = parseInt(qs.pageSize || '20', 10);
@@ -598,7 +612,7 @@ export const handler = async (event: any, context: any) => {
       if (token) {
         try {
           const jwt = await import('jsonwebtoken');
-          const payload = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as { userId: string; email?: string };
+          const payload = jwt.verify(token, requireJWTSecret()) as { userId: string; email?: string };
           userId = payload.userId;
           userEmail = (payload.email || '').toLowerCase().trim() || null;
         } catch { /* invalid token */ }
@@ -678,7 +692,7 @@ export const handler = async (event: any, context: any) => {
       if (token) {
         try {
           const jwt = await import('jsonwebtoken');
-          const payload = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as { userId: string };
+          const payload = jwt.verify(token, requireJWTSecret()) as { userId: string };
           userId = payload.userId;
         } catch { /* invalid */ }
       }
@@ -832,7 +846,7 @@ export const handler = async (event: any, context: any) => {
         if (token) {
           try {
             const jwt = await import('jsonwebtoken');
-            const payload = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as { userId: string };
+            const payload = jwt.verify(token, requireJWTSecret()) as { userId: string };
             authUserId = payload.userId;
           } catch { /* invalid token */ }
         }
@@ -1221,7 +1235,7 @@ export const handler = async (event: any, context: any) => {
         let userId: string;
         try {
           const jwt = await import('jsonwebtoken');
-          const payload = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as { userId: string };
+          const payload = jwt.verify(token, requireJWTSecret()) as { userId: string };
           userId = payload.userId;
         } catch {
           return { statusCode: 401, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Invalid token' }) };
@@ -1531,7 +1545,7 @@ export const handler = async (event: any, context: any) => {
         let userId: string;
         try {
           const jwt = await import('jsonwebtoken');
-          const payload = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as { userId: string };
+          const payload = jwt.verify(token, requireJWTSecret()) as { userId: string };
           userId = payload.userId;
         } catch {
           return { statusCode: 401, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Invalid token' }) };
@@ -1640,8 +1654,8 @@ export const handler = async (event: any, context: any) => {
 // Auth routes handler (register, login)
 async function handleAuthRoutes(path: string, method: string, supabase: any, event: any, requestId: string): Promise<any> {
   try {
-    const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
-    const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret';
+    const JWT_SECRET = requireJWTSecret();
+    const JWT_REFRESH_SECRET = requireJWTRefreshSecret();
     const JWT_EXPIRY = process.env.JWT_EXPIRY || '7d';
     const JWT_REFRESH_EXPIRY = process.env.JWT_REFRESH_EXPIRY || '30d';
 
@@ -2345,7 +2359,7 @@ async function requireStaffAuthNetlify(event: any): Promise<null | { statusCode:
   }
   try {
     const jwt = await import('jsonwebtoken');
-    const payload = jwt.verify(m[1], process.env.JWT_SECRET || 'your-secret-key') as { role?: string };
+    const payload = jwt.verify(m[1], requireJWTSecret()) as { role?: string };
     if (payload.role === 'ADMIN' || payload.role === 'PROGRAMMER') return null;
     return {
       statusCode: 403,
@@ -2415,7 +2429,7 @@ async function handleProgrammerLogin(event: any, requestId: string) {
       };
     }
     const jwt = await import('jsonwebtoken');
-    const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+    const JWT_SECRET = requireJWTSecret();
     const JWT_EXPIRY = process.env.JWT_EXPIRY || '7d';
     const accessToken = jwt.sign(
       { userId: PROGRAMMER_STAFF_USER_ID_NETLIFY, email: expectedEmail, role: 'PROGRAMMER' },
@@ -2496,7 +2510,7 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
         };
       }
       const jwt = await import('jsonwebtoken');
-      const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+      const JWT_SECRET = requireJWTSecret();
       const JWT_EXPIRY = process.env.JWT_EXPIRY || '7d';
       const accessToken = jwt.sign(
         { userId: user.id, email: user.email, role: 'ADMIN' },
@@ -2524,7 +2538,7 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
       {
         const authHeader = event.headers?.authorization || event.headers?.Authorization;
         const statsToken = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-        const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+        const JWT_SECRET = requireJWTSecret();
         if (!statsToken) {
           return {
             statusCode: 401,

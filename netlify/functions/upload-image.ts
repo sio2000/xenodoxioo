@@ -1,3 +1,4 @@
+import './silence-logs';
 // Supabase Storage image upload function
 export const handler = async (event: any, context: any) => {
   const requestId = Math.random().toString(36).substr(2, 9);
@@ -52,14 +53,13 @@ export const handler = async (event: any, context: any) => {
           upsert: true
         });
 
-      console.log(`🔍 [${requestId}] Upload response:`, { data, error });
-
+      // Do not log full upload response (may contain URLs). Handle errors safely.
       if (error) {
-        console.error(`❌ [${requestId}] Upload error:`, error);
+        console.error(`❌ [${requestId}] Upload error:`, error?.message || error);
         return {
           statusCode: 500,
           body: JSON.stringify({ 
-            error: error.message,
+            error: error?.message || 'Upload failed',
             requestId 
           })
         };
@@ -101,12 +101,11 @@ export const handler = async (event: any, context: any) => {
     };
 
   } catch (error: any) {
-    console.error(`❌ [${requestId}] Upload function error:`, error);
+    console.error(`❌ [${requestId}] Upload function error:`, error?.message || error);
     return {
       statusCode: 500,
       body: JSON.stringify({
-        error: error.message,
-        stack: error.stack,
+        error: error?.message || 'Internal error',
         requestId
       })
     };
