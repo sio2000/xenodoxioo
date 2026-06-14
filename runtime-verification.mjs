@@ -14,13 +14,14 @@ async function runRuntimeVerification() {
   try {
     // Environment verification
     console.log('\n--- ENVIRONMENT VERIFICATION ---');
-    console.log('DATABASE_URL exists:', !!process.env.DATABASE_URL);
-    console.log('SUPABASE_URL exists:', !!process.env.SUPABASE_URL);
+    console.log('DATABASE_URL provided:', !!process.env.DATABASE_URL ? 'YES' : 'NO');
+    console.log('SUPABASE_URL provided:', !!process.env.SUPABASE_URL ? 'YES' : 'NO');
     console.log('NODE_ENV:', process.env.NODE_ENV || 'development');
-    
+
     if (process.env.DATABASE_URL) {
-      console.log('Database type:', process.env.DATABASE_URL.startsWith('postgresql://') ? 'PostgreSQL' : 'Other');
-      console.log('Contains supabase:', process.env.DATABASE_URL.includes('supabase'));
+      const dbIsPostgres = process.env.DATABASE_URL.startsWith('postgresql://');
+      console.log('Database type:', dbIsPostgres ? 'PostgreSQL' : 'Other');
+      // Do NOT print the full DATABASE_URL or boolean checks that may expose internal hostnames.
     }
     
     // Database connection test
@@ -111,15 +112,8 @@ async function runRuntimeVerification() {
     console.log(`  Properties with Supabase images: ${imageStats.propertiesWithSupabaseImages}`);
     console.log(`  Units with local images: ${imageStats.unitsWithLocalImages} (should be 0)`);
     console.log(`  Units with Supabase images: ${imageStats.unitsWithSupabaseImages}`);
-    
-    // Sample image URLs
-    console.log('\nSample image URLs:');
-    if (properties.length > 0) {
-      console.log(`  Property main image: ${properties[0].mainImage}`);
-    }
-    if (units.length > 0) {
-      console.log(`  Unit images: ${units[0].images}`);
-    }
+
+    // Do not print sample image URLs (may contain storage hostnames or object keys).
     
     // Pricing verification
     console.log('\n--- PRICING VERIFICATION ---');
