@@ -53,6 +53,13 @@ const RANGES: { key: string; label: string }[] = [
 
 const PIE_COLORS = ["#0ea5e9", "#22c55e", "#f59e0b", "#a855f7", "#ef4444", "#14b8a6", "#eab308", "#64748b"];
 
+const LANG_LABELS: Record<string, string> = { en: "English", fr: "Français", de: "Deutsch", el: "Ελληνικά" };
+function langLabel(code: string): string {
+  if (!code || code === "Unknown") return "—";
+  const base = code.toLowerCase().split("-")[0];
+  return LANG_LABELS[base] || code;
+}
+
 function fmtDuration(sec: number): string {
   const s = Math.max(0, Math.round(sec || 0));
   if (s < 60) return `${s}δ`;
@@ -155,6 +162,14 @@ export default function Stats() {
 
   const t = data?.totals;
   const deviceData = useMemo(() => (data?.devices || []).map((d) => ({ name: d.name === "Unknown" ? "Άγνωστο" : d.name, value: d.count })), [data]);
+  const languageData = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const l of data?.languages || []) {
+      const k = langLabel(l.name);
+      m[k] = (m[k] || 0) + l.count;
+    }
+    return Object.entries(m).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  }, [data]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -293,12 +308,12 @@ export default function Stats() {
               <Languages className="h-4 w-4" />
               <h3 className="text-sm font-semibold">Γλώσσες</h3>
             </div>
-            {(data?.languages || []).length === 0 ? (
+            {languageData.length === 0 ? (
               <p className="text-sm text-slate-500">Χωρίς δεδομένα ακόμη</p>
             ) : (
               <div className="h-44 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={(data?.languages || []).map((l) => ({ name: l.name === "Unknown" ? "—" : l.name, count: l.count }))} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+                  <BarChart data={languageData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
                     <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                     <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} width={32} />

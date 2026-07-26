@@ -87,6 +87,19 @@ function shouldTrack(path: string): boolean {
   return !/^\/(admin|programmer|stats)(\/|$|\?)/.test(path);
 }
 
+/**
+ * The language the visitor actually chose on the site (persisted by useLanguage
+ * under "leonidion-language": en/fr/de/el), not the browser's Accept-Language.
+ * Falls back to the browser language only if nothing was selected yet.
+ */
+function getSiteLanguage(): string {
+  try {
+    const v = safeLocal()?.getItem("leonidion-language");
+    if (v) return v;
+  } catch { /* ignore */ }
+  return (typeof navigator !== "undefined" ? navigator.language || "" : "").slice(0, 20);
+}
+
 function send(payload: Record<string, unknown>): void {
   try {
     const url = apiUrl("/api/track");
@@ -126,7 +139,7 @@ export function trackPageview(path: string): void {
     sessionId: getSessionId(),
     path,
     referrer: document.referrer || "",
-    language: navigator.language || "",
+    language: getSiteLanguage(),
     timezone,
     device: detectDevice(),
     browser: detectBrowser(),
