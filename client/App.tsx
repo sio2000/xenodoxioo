@@ -5,6 +5,7 @@ import { LanguageProvider } from "@/hooks/useLanguage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import ScrollToTop from "@/components/ScrollToTop";
+import AnalyticsTracker from "@/components/AnalyticsTracker";
 import Index from "./pages/Index";
 import Properties from "./pages/Properties";
 import PropertyDetail from "./pages/PropertyDetail";
@@ -24,6 +25,7 @@ import Contact from "./pages/Contact";
 import NotFound from "./pages/NotFound";
 import InquiryConversation from "./pages/InquiryConversation";
 import CancelBooking from "./pages/CancelBooking";
+import Stats from "./pages/Stats";
 
 const queryClient = new QueryClient();
 
@@ -35,6 +37,7 @@ const App = () => (
         <Sonner />
         <BrowserRouter>
           <ScrollToTop />
+          <AnalyticsTracker />
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/properties" element={<Properties />} />
@@ -54,6 +57,7 @@ const App = () => (
             <Route path="/contact" element={<Contact />} />
             <Route path="/inquiry/:id" element={<InquiryConversation />} />
             <Route path="/cancel-booking" element={<CancelBooking />} />
+            <Route path="/stats" element={<Stats />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

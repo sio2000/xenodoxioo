@@ -15,6 +15,7 @@ import { unitsRouter } from "./routes/units";
 import { inquiryRouter } from "./routes/inquiries";
 import contactRouter from "./routes/contact";
 import { cancelBookingRouter } from "./routes/cancel-booking";
+import { analyticsRouter } from "./routes/analytics";
 import viewVideosRouter from "./routes/viewvideos";
 import { startScheduler } from "./services/scheduler";
 import { errorHandler } from "./middleware/error";
@@ -146,6 +147,7 @@ export function createServer() {
   app.use("/api/inquiries", inquiryRouter);
   app.use("/api/contact", contactRouter);
   app.use("/api/cancel-booking", cancelBookingRouter);
+  app.use("/api", analyticsRouter);
 
   app.use(errorHandler);
 

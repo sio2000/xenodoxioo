@@ -75,6 +75,27 @@ export const handler = async (event: any, context: any) => {
 
     console.log(`✅ [${requestId}] Connected to Supabase`);
 
+    // ── Analytics: ingest visit beacons (public, best-effort, never blocks the site) ──
+    if ((path === '/api/track' || path === '/track') && method === 'POST') {
+      try {
+        const b = JSON.parse(event.body || '{}');
+        const { ingestVisit } = await import('../../server/services/analytics.service');
+        await ingestVisit(supabase, b, event.headers);
+      } catch { /* analytics must never break anything */ }
+      return { statusCode: 204, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: '' };
+    }
+
+    // ── Analytics: aggregated stats for the /stats dashboard ──
+    if ((path === '/api/stats/overview' || path === '/stats/overview') && method === 'GET') {
+      const { computeStatsOverview } = await import('../../server/services/analytics.service');
+      const data = await computeStatsOverview(supabase, String(event.queryStringParameters?.range || 'week'));
+      return {
+        statusCode: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        body: JSON.stringify({ success: true, data }),
+      };
+    }
+
     // GET/POST /api/ical/sync — manual trigger for iCal import (e.g. cron-job.org). Requires ICAL_SYNC_SECRET.
     if ((path === '/api/ical/sync' || path === '/ical/sync') && (method === 'GET' || method === 'POST')) {
       const token = event.queryStringParameters?.token;
@@ -867,11 +888,17 @@ export const handler = async (event: any, context: any) => {
         const bookingNumber = `BK-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`;
         const cancellationToken = randomBytes(32).toString('hex');
 
-        // Calculate nights
-        const checkIn = new Date(body.checkInDate);
-        const checkOut = new Date(body.checkOutDate);
+        // Parse dates as date-only (YYYY-MM-DD) to avoid timezone shifts — MUST match /api/bookings/quote
+        const parseDateOnly = (str: string): Date => {
+          const s = String(str).trim();
+          const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+          if (iso) return new Date(Date.UTC(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10), 12, 0, 0));
+          return new Date(s);
+        };
+        const checkIn = parseDateOnly(body.checkInDate);
+        const checkOut = parseDateOnly(body.checkOutDate);
         const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
-        
+
         // Get unit details for pricing
         const { data: unit } = await supabase
           .from('units')
@@ -924,11 +951,34 @@ export const handler = async (event: any, context: any) => {
           };
         }
         
-        // Calculate total price
-        const basePrice = Number(unit.base_price) || 0;
-        const cleaningFee = Number(unit.cleaning_fee) || 0;
-        const totalPrice = (basePrice * nights) + cleaningFee;
-        
+        // Calculate pricing with the SAME engine used by /api/bookings/quote
+        // (seasonal price table + guest tiers + coupon + tax + deposit settings).
+        // This guarantees the amount charged always equals the price shown to the guest.
+        // Previously this used unit.base_price × nights, which ignored the seasonal
+        // price table and produced a total that diverged from the displayed quote.
+        let pricing;
+        try {
+          const { calculateBookingPrice } = await import('../../server/services/booking.service');
+          pricing = await calculateBookingPrice(
+            body.unitId,
+            checkIn,
+            checkOut,
+            requestedGuests,
+            body.couponCode,
+          );
+        } catch (priceErr: any) {
+          const msg = priceErr?.message || 'Failed to calculate price';
+          const isValidation = /closed|Minimum|Maximum|at least 3 days|not configured|not found|Invalid/i.test(msg);
+          console.error(`❌ [${requestId}] Booking price calc failed:`, msg);
+          return {
+            statusCode: isValidation ? 400 : 500,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ success: false, message: msg, error: msg })
+          };
+        }
+
+        const paymentType = pricing.isFullPayment ? 'FULL' : 'DEPOSIT';
+
         // Create booking (include user_id for logged-in users)
         const insertData: Record<string, any> = {
           booking_number: bookingNumber,
@@ -938,13 +988,22 @@ export const handler = async (event: any, context: any) => {
           guest_phone: body.guestPhone || '',
           check_in_date: body.checkInDate,
           check_out_date: body.checkOutDate,
-          nights: nights,
-          total_nights: nights,
-          guests: parseInt(body.guests) || 1,
-          base_price: basePrice,
-          cleaning_fee: cleaningFee,
-          subtotal: basePrice * nights,
-          total_price: totalPrice,
+          nights: pricing.nights,
+          total_nights: pricing.nights,
+          guests: requestedGuests,
+          base_price: pricing.basePrice,
+          cleaning_fee: pricing.cleaningFee,
+          subtotal: pricing.subtotal,
+          taxes: pricing.taxes,
+          discount_amount: pricing.discountAmount,
+          deposit_amount: pricing.depositAmount,
+          balance_amount: pricing.balanceAmount,
+          remaining_amount: pricing.balanceAmount,
+          total_price: pricing.finalTotal,
+          payment_type: paymentType,
+          deposit_paid: false,
+          balance_paid: false,
+          scheduled_charge_date: pricing.scheduledChargeDate,
           status: 'PENDING',
           cancellation_token: cancellationToken
         };
