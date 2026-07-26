@@ -81,6 +81,33 @@ export async function ingestVisit(supabase: any, body: any, headers: AnyHeaders)
   } catch { /* analytics must never break anything */ }
 }
 
+/** Turn a raw path into a human label; property pages resolve to their name. */
+export function friendlyPageLabel(path: string, nameMap: Record<string, string>): string {
+  const p = (path.split("?")[0].replace(/\/+$/, "") || "/");
+  if (p === "/") return "Αρχική";
+  const m = p.match(/^\/properties\/(.+)$/);
+  if (m) {
+    const key = decodeURIComponent(m[1]);
+    return nameMap[key] || "Κατάλυμα";
+  }
+  const statics: Record<string, string> = {
+    "/properties": "Καταλύματα (λίστα)",
+    "/about": "Σχετικά",
+    "/contact": "Επικοινωνία",
+    "/faq": "Συχνές ερωτήσεις",
+    "/legal": "Νομικά / Όροι",
+    "/checkout": "Ταμείο (Checkout)",
+    "/cancel-booking": "Ακύρωση κράτησης",
+    "/dashboard": "Ο λογαριασμός μου",
+    "/login": "Σύνδεση",
+    "/register": "Εγγραφή",
+  };
+  if (statics[p]) return statics[p];
+  if (p.startsWith("/booking/")) return "Λεπτομέρειες κράτησης";
+  if (p.startsWith("/inquiry/")) return "Συνομιλία αιτήματος";
+  return p;
+}
+
 export interface StatsOverview {
   range: string;
   since: string;
@@ -121,6 +148,16 @@ export async function computeStatsOverview(supabase: any, rangeInput: string): P
     if (error) return emptyOverview(range, "analytics table not ready");
     const visits: any[] = rowsRaw || [];
 
+    // Resolve property ids/slugs → friendly names for the "top pages" list.
+    const nameMap: Record<string, string> = {};
+    try {
+      const { data: props } = await supabase.from("properties").select("id,slug,name");
+      for (const p of props || []) {
+        if (p.id) nameMap[p.id] = p.name;
+        if (p.slug) nameMap[p.slug] = p.name;
+      }
+    } catch { /* names optional */ }
+
     const uniq = (arr: string[]) => new Set(arr).size;
     const pageviews = visits.length;
     const visitors = uniq(visits.map((v) => v.visitor_id));
@@ -159,8 +196,21 @@ export async function computeStatsOverview(supabase: any, rangeInput: string): P
       .map(([label, o]) => ({ label, pageviews: o.pageviews, visitors: o.visitorsSet.size }))
       .sort((a, b) => (a.label < b.label ? -1 : 1));
 
+    // Top pages: show accommodation names, and hide the checkout page.
+    const pageCounts: Record<string, number> = {};
+    for (const v of visits) {
+      const raw = String(v.path || "/");
+      if (raw.startsWith("/checkout")) continue;
+      const label = friendlyPageLabel(raw, nameMap);
+      pageCounts[label] = (pageCounts[label] || 0) + 1;
+    }
+    const topPages = Object.entries(pageCounts)
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+
     const recent = visits.slice(0, 25).map((v) => ({
-      path: v.path, country: v.country, source: v.referrer_source,
+      path: friendlyPageLabel(String(v.path || "/"), nameMap), country: v.country, source: v.referrer_source,
       device: v.device_type, duration: v.duration_seconds, created_at: v.created_at,
     }));
 
@@ -168,7 +218,7 @@ export async function computeStatsOverview(supabase: any, rangeInput: string): P
       range, since: since.toISOString(),
       totals: { pageviews, visitors, sessions, avgSessionSeconds, bounceRate },
       timeseries,
-      topPages: topBy("path").slice(0, 10),
+      topPages,
       topCountries: topBy("country").slice(0, 10),
       topSources: topBy("referrer_source").slice(0, 10),
       devices: topBy("device_type"),
