@@ -5,6 +5,7 @@ import {
   HelpCircle,
   Settings,
   Tag,
+  Ban,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
@@ -13,6 +14,7 @@ import { useLanguage } from "@/hooks/useLanguage";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
+  DateBlockagesPanelProgrammer,
   PaymentSettingsPanelProgrammer,
   PricesAndPeriodPanelProgrammer,
   PricingAndDiscountsProgrammer,
@@ -43,6 +45,13 @@ const SECTION_ACCENTS: Record<
     iconTint: "text-slate-600 dark:text-slate-400",
     navButton:
       "bg-slate-600 hover:bg-slate-500 active:scale-[0.98] text-white border-2 border-slate-800 shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+  },
+  "programmer-section-blockages": {
+    borderL: "border-l-rose-500",
+    headerTint: "bg-rose-50 dark:bg-rose-950/40",
+    iconTint: "text-rose-600 dark:text-rose-400",
+    navButton:
+      "bg-rose-600 hover:bg-rose-500 active:scale-[0.98] text-white border-2 border-rose-800 shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
   },
 };
 
@@ -163,6 +172,12 @@ export default function Programmer() {
       icon: Settings,
       navButton: SECTION_ACCENTS["programmer-section-settings"].navButton,
     },
+    {
+      id: "programmer-section-blockages",
+      label: "Αποκλεισμός ημερών",
+      icon: Ban,
+      navButton: SECTION_ACCENTS["programmer-section-blockages"].navButton,
+    },
   ] as const;
 
   return (
@@ -198,7 +213,7 @@ export default function Programmer() {
             aria-label={t("programmer.areasNavLabel")}
             className="sticky top-0 z-20 -mx-4 px-4 py-2.5 mb-6 rounded-b-xl border-b border-white/10 bg-gradient-to-b from-muted/90 to-background/95 backdrop-blur-md shadow-sm"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               {navItems.map((item, idx) => {
                 const Icon = item.icon;
                 return (
@@ -256,6 +271,17 @@ export default function Programmer() {
               <TaxSettingsPanelProgrammer />
               <PaymentSettingsPanelProgrammer />
             </div>
+          </ProgrammerAreaSection>
+
+          <ProgrammerAreaSection
+            sectionId="programmer-section-blockages"
+            titleId="programmer-heading-blockages"
+            title="Αποκλεισμός ημερομηνιών"
+            help="Επίλεξε κατάλυμα και εύρος ημερομηνιών που ΔΕΝ θα είναι διαθέσιμες για κράτηση. Οι μέρες εμφανίζονται μη διαθέσιμες στο ημερολόγιο του πελάτη."
+            helpAriaLabel={t("admin.sectionHelpHint")}
+            icon={Ban}
+          >
+            <DateBlockagesPanelProgrammer />
           </ProgrammerAreaSection>
         </div>
       </div>

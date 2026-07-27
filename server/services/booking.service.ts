@@ -119,12 +119,18 @@ export async function checkAvailability(
     return { isAvailable: false, reason: "Dates are already booked (external)" };
   }
 
+  // Blockages use half-open ranges [start_date, end_date) with day (UTC-midnight)
+  // boundaries. Normalize the requested dates to UTC midnight so the boundary day
+  // (check-in on the first free day / check-out on the first blocked day) is not
+  // over-blocked. Overlap: start < checkOut AND end > checkIn.
+  const blkCheckInUtc = checkInDate.toISOString().slice(0, 10) + "T00:00:00.000Z";
+  const blkCheckOutUtc = checkOutDate.toISOString().slice(0, 10) + "T00:00:00.000Z";
   const { data: blockages } = await supabase
     .from("date_blockages")
     .select("id")
     .eq("property_id", unit.property_id)
-    .lte("start_date", checkOutDate.toISOString())
-    .gte("end_date", checkInDate.toISOString());
+    .lt("start_date", blkCheckOutUtc)
+    .gt("end_date", blkCheckInUtc);
 
   if (blockages && blockages.length > 0) {
     return { isAvailable: false, reason: "Dates are blocked" };

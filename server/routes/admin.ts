@@ -3,6 +3,7 @@ import { normalizeUnitImageList } from "../../shared/normalize-unit-images";
 import { supabase } from "../lib/db";
 import { generateToken } from "../services/auth.service";
 import { requireAdminOrProgrammer } from "../middleware/staffAuth";
+import { listBlockagesAndUnits, createBlockage, deleteBlockage } from "../services/blockage.service";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -1664,6 +1665,39 @@ router.post("/upload-image", (req, res) => {
       success: false,
       message: "Upload failed",
     });
+  }
+});
+
+// ── Date blockages (staff: ADMIN or PROGRAMMER) ────────────────────────
+router.get("/blockages", ...requireAdminOrProgrammer, async (_req, res) => {
+  try {
+    const data = await listBlockagesAndUnits(supabase);
+    res.json({ success: true, data });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.message || "Failed to load blockages" });
+  }
+});
+
+router.post("/blockages", ...requireAdminOrProgrammer, async (req, res) => {
+  try {
+    const created = await createBlockage(supabase, {
+      unitId: req.body?.unitId,
+      startDate: req.body?.startDate,
+      endDate: req.body?.endDate,
+      reason: req.body?.reason,
+    });
+    res.status(201).json({ success: true, data: created });
+  } catch (e: any) {
+    res.status(400).json({ success: false, error: e?.message || "Failed to create blockage" });
+  }
+});
+
+router.delete("/blockages/:id", ...requireAdminOrProgrammer, async (req, res) => {
+  try {
+    await deleteBlockage(supabase, String(req.params.id));
+    res.json({ success: true });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.message || "Failed to delete blockage" });
   }
 });
 

@@ -2,7 +2,7 @@ import { apiUrl } from "@/lib/api";
 import { useLanguage } from "@/hooks/useLanguage";
 import formatCurrency from "@/lib/currency";
 import { programmerAuthHeaders, programmerJsonHeaders } from "@/lib/programmerAuthHeaders";
-import { Tag, CalendarRange, Plus, Pencil, Trash2 } from "lucide-react";
+import { Tag, CalendarRange, Plus, Pencil, Trash2, CalendarX, Ban } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
 
 const defaultCouponForm = {
@@ -645,6 +645,204 @@ export function TaxSettingsPanelProgrammer() {
         <button type="button" onClick={handleSaveTaxSettings} disabled={savingSettings} className="btn-primary">
           {savingSettings ? t("common.saving") : t("admin.saveSettings")}
         </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Date blockages: mark dates as NOT bookable per accommodation ─────────
+interface BlockageUnit { id: string; name: string; slug: string; propertyId: string }
+interface BlockageRow { id: string; propertyId: string; accommodation: string; startDate: string; endDate: string; reason: string | null; createdAt: string }
+
+const todayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+function fmtDay(iso: string): string {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+export function DateBlockagesPanelProgrammer() {
+  const [units, setUnits] = useState<BlockageUnit[]>([]);
+  const [blockages, setBlockages] = useState<BlockageRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [form, setForm] = useState({ unitId: "", startDate: "", endDate: "", reason: "" });
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(apiUrl("/api/admin/blockages"), { headers: { ...programmerAuthHeaders() } });
+      const json = await res.json();
+      if (!res.ok || !json?.success) throw new Error(json?.error || "Αποτυχία φόρτωσης");
+      const u: BlockageUnit[] = json.data?.units || [];
+      setUnits(u);
+      setBlockages(json.data?.blockages || []);
+      setForm((f) => ({ ...f, unitId: f.unitId || (u[0]?.id ?? "") }));
+    } catch (e: any) {
+      setError(e?.message || "Σφάλμα");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    if (!form.unitId) return setError("Επίλεξε κατάλυμα");
+    if (!form.startDate || !form.endDate) return setError("Συμπλήρωσε ημερομηνίες");
+    if (form.endDate < form.startDate) return setError("Η ημ/νία λήξης πρέπει να είναι ίδια ή μετά την έναρξη");
+    setSaving(true);
+    try {
+      const res = await fetch(apiUrl("/api/admin/blockages"), {
+        method: "POST",
+        headers: { ...programmerJsonHeaders() },
+        body: JSON.stringify({ unitId: form.unitId, startDate: form.startDate, endDate: form.endDate, reason: form.reason || undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) throw new Error(json?.error || "Αποτυχία αποθήκευσης");
+      setSuccess("Ο αποκλεισμός αποθηκεύτηκε — οι μέρες δεν θα είναι διαθέσιμες για κράτηση.");
+      setForm((f) => ({ ...f, startDate: "", endDate: "", reason: "" }));
+      await load();
+    } catch (e: any) {
+      setError(e?.message || "Σφάλμα");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    if (!window.confirm("Να διαγραφεί ο αποκλεισμός; Οι μέρες θα ξαναγίνουν διαθέσιμες.")) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await fetch(apiUrl(`/api/admin/blockages/${id}`), { method: "DELETE", headers: { ...programmerAuthHeaders() } });
+      const json = await res.json();
+      if (!res.ok || !json?.success) throw new Error(json?.error || "Αποτυχία διαγραφής");
+      await load();
+    } catch (e: any) {
+      setError(e?.message || "Σφάλμα");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-card border border-border rounded-lg p-6">
+        <h3 className="text-lg font-semibold text-foreground flex items-center gap-2 mb-1">
+          <Ban size={20} className="text-rose-600" />
+          Αποκλεισμός ημερομηνιών από κράτηση
+        </h3>
+        <p className="text-sm text-muted-foreground mb-4">
+          Επίλεξε κατάλυμα και εύρος ημερομηνιών. Οι μέρες θα εμφανίζονται μη διαθέσιμες στο ημερολόγιο του πελάτη και δεν θα μπορεί να κάνει κράτηση.
+        </p>
+
+        {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
+        {success && <p className="mb-3 text-sm text-green-600">{success}</p>}
+
+        <form onSubmit={submit} className="p-4 bg-muted/50 rounded-lg space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-foreground mb-1">Κατάλυμα</label>
+              <select
+                value={form.unitId}
+                onChange={(e) => setForm((f) => ({ ...f, unitId: e.target.value }))}
+                className="w-full px-3 py-2 border border-border rounded-lg text-foreground bg-background"
+                required
+              >
+                {units.length === 0 && <option value="">—</option>}
+                {units.map((u) => (
+                  <option key={u.id} value={u.id}>{u.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">Από</label>
+              <input
+                type="date"
+                min={todayISO()}
+                value={form.startDate}
+                onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value, endDate: f.endDate && f.endDate < e.target.value ? e.target.value : f.endDate }))}
+                className="w-full px-3 py-2 border border-border rounded-lg text-foreground bg-background"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">Έως (συμπεριλαμβάνεται)</label>
+              <input
+                type="date"
+                min={form.startDate || todayISO()}
+                value={form.endDate}
+                onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
+                className="w-full px-3 py-2 border border-border rounded-lg text-foreground bg-background"
+                required
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-foreground mb-1">Αιτία (προαιρετικό)</label>
+              <input
+                type="text"
+                value={form.reason}
+                onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
+                className="w-full px-3 py-2 border border-border rounded-lg text-foreground bg-background"
+                placeholder="π.χ. συντήρηση, προσωπική χρήση"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={saving || units.length === 0}
+            className="flex items-center gap-2 px-4 py-2 bg-rose-600 text-white rounded-lg hover:bg-rose-500 disabled:opacity-60 text-sm font-medium"
+          >
+            <Plus size={18} />
+            {saving ? "Αποθήκευση…" : "Αποκλεισμός ημερομηνιών"}
+          </button>
+        </form>
+      </div>
+
+      <div className="bg-card border border-border rounded-lg p-6">
+        <h3 className="text-base font-semibold text-foreground flex items-center gap-2 mb-4">
+          <CalendarX size={18} />
+          Ενεργοί αποκλεισμοί
+        </h3>
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Φόρτωση…</p>
+        ) : blockages.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Δεν υπάρχουν αποκλεισμένες ημερομηνίες.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {blockages.map((b) => (
+              <li key={b.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground truncate">{b.accommodation}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {fmtDay(b.startDate)} – {fmtDay(b.endDate)}
+                    {b.reason ? ` · ${b.reason}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => remove(b.id)}
+                  className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg border border-border text-destructive hover:bg-destructive/10"
+                  aria-label="Διαγραφή αποκλεισμού"
+                >
+                  <Trash2 size={16} />
+                  Διαγραφή
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

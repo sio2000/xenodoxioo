@@ -3354,6 +3354,47 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
       };
     }
 
+    // GET /api/admin/blockages — list date blockages + accommodations (staff: ADMIN or PROGRAMMER)
+    if (path === '/api/admin/blockages' && method === 'GET') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
+      try {
+        const { listBlockagesAndUnits } = await import('../../server/services/blockage.service');
+        const data = await listBlockagesAndUnits(supabase);
+        return { statusCode: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: true, data }) };
+      } catch (e: any) {
+        return { statusCode: 500, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: e?.message || 'Failed to load blockages' }) };
+      }
+    }
+
+    // POST /api/admin/blockages — block a date range for an accommodation (staff)
+    if (path === '/api/admin/blockages' && method === 'POST') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
+      try {
+        const body = JSON.parse(event.body || '{}');
+        const { createBlockage } = await import('../../server/services/blockage.service');
+        const created = await createBlockage(supabase, { unitId: body.unitId, startDate: body.startDate, endDate: body.endDate, reason: body.reason });
+        return { statusCode: 201, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: true, data: created }) };
+      } catch (e: any) {
+        return { statusCode: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: e?.message || 'Failed to create blockage' }) };
+      }
+    }
+
+    // DELETE /api/admin/blockages/:id — remove a date blockage (staff)
+    if (path.match(/^\/api\/admin\/blockages\/[^/]+$/) && method === 'DELETE') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
+      try {
+        const id = path.split('/').pop() as string;
+        const { deleteBlockage } = await import('../../server/services/blockage.service');
+        await deleteBlockage(supabase, id);
+        return { statusCode: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: true }) };
+      } catch (e: any) {
+        return { statusCode: 500, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: e?.message || 'Failed to delete blockage' }) };
+      }
+    }
+
     // GET /api/admin/settings/tax
     if (path === '/api/admin/settings/tax' && method === 'GET') {
       const authErr = await requireStaffAuthNetlify(event);

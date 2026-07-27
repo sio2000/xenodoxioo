@@ -191,5 +191,22 @@ export async function getOccupiedDateRangesIncludingExternal(
     ranges.push({ start: toStr(r.start_date), end: toStr(r.end_date) });
   }
 
+  // Staff date blockages (property-level). end_date is stored EXCLUSIVE, matching
+  // the calendar's half-open ranges [start, end) — so it is used as-is.
+  const { data: unitRow } = await supabase
+    .from("units")
+    .select("property_id")
+    .eq("id", unitId)
+    .single();
+  if (unitRow?.property_id) {
+    const { data: blockages } = await supabase
+      .from("date_blockages")
+      .select("start_date, end_date")
+      .eq("property_id", unitRow.property_id);
+    for (const b of blockages || []) {
+      ranges.push({ start: toStr(b.start_date), end: toStr(b.end_date) });
+    }
+  }
+
   return ranges;
 }
