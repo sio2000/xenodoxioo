@@ -70,6 +70,7 @@ import {
   isSeasonalBungalowUnit,
 } from "@/lib/room-display-order";
 import formatCurrency from "@/lib/currency";
+import { nightsBetween } from "@/lib/stay-dates";
 import { getTieredPricePerNight } from "@/lib/price-tiers";
 import { Send, MessageSquare } from "lucide-react";
 
@@ -554,7 +555,7 @@ export default function PropertyDetail() {
         if (!json) {
           const fb = getTieredPricePerNight(currentUnit!.name, checkIn, selectedGuests);
           if (fb != null) {
-            const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
+            const nights = nightsBetween(checkIn, checkOut);
             const cleaningFee = currentUnit!.cleaningFee ?? 0;
             setQuotePricing({
               basePrice: fb,
@@ -579,7 +580,7 @@ export default function PropertyDetail() {
         } else {
           const fb = getTieredPricePerNight(currentUnit!.name, checkIn, selectedGuests);
           if (fb != null) {
-            const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
+            const nights = nightsBetween(checkIn, checkOut);
             const cleaningFee = currentUnit!.cleaningFee ?? 0;
             setQuotePricing({
               basePrice: fb,
@@ -596,7 +597,7 @@ export default function PropertyDetail() {
         if (!cancelled) {
           const fb = getTieredPricePerNight(currentUnit!.name, checkIn, selectedGuests);
           if (fb != null) {
-            const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
+            const nights = nightsBetween(checkIn, checkOut);
             const cleaningFee = currentUnit!.cleaningFee ?? 0;
             setQuotePricing({
               basePrice: fb,
@@ -1485,9 +1486,7 @@ export default function PropertyDetail() {
                       <>
                         <div className="flex justify-between text-foreground">
                           <span>
-                            {Math.ceil(
-                              (selectedDates.checkOut.getTime() - selectedDates.checkIn.getTime()) / (1000 * 60 * 60 * 24),
-                            )}{" "}
+                            {nightsBetween(selectedDates.checkIn, selectedDates.checkOut)}{" "}
                             {t("common.nights")} ×{" "}
                             {quoteLoading && !bungalowClosedListPrice
                               ? "..."
@@ -1498,10 +1497,7 @@ export default function PropertyDetail() {
                               ? "..."
                               : formatCurrency(
                                   (() => {
-                                    const nights = Math.ceil(
-                                      (selectedDates.checkOut.getTime() - selectedDates.checkIn.getTime()) /
-                                        (1000 * 60 * 60 * 24),
-                                    );
+                                    const nights = nightsBetween(selectedDates.checkIn, selectedDates.checkOut);
                                     if (!bungalowClosedListPrice && quotePricing?.subtotal != null) {
                                       return quotePricing.subtotal;
                                     }
@@ -1529,10 +1525,7 @@ export default function PropertyDetail() {
                               ? "..."
                               : formatCurrency(
                                   (() => {
-                                    const nights = Math.ceil(
-                                      (selectedDates.checkOut.getTime() - selectedDates.checkIn.getTime()) /
-                                        (1000 * 60 * 60 * 24),
-                                    );
+                                    const nights = nightsBetween(selectedDates.checkIn, selectedDates.checkOut);
                                     if (!bungalowClosedListPrice && quotePricing?.totalPrice != null) {
                                       return quotePricing.totalPrice;
                                     }

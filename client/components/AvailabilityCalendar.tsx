@@ -6,6 +6,7 @@ import {
   isSeasonalBungalowUnit,
   isLocalDateInBungalowOpenSeason,
 } from "@/lib/room-display-order";
+import { nightsBetween } from "@/lib/stay-dates";
 
 const MIN_NIGHTS = 7;
 const MIN_DAYS_AHEAD_FOR_CHECKIN = 3;
@@ -126,7 +127,7 @@ export default function AvailabilityCalendar({
     }
     setRangeContainsOffSeason(false);
 
-    const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
+    const nights = nightsBetween(checkIn, checkOut);
     if (nights < MIN_NIGHTS) {
       setMinNightsError(true);
       onInvalidRef.current?.();
@@ -374,9 +375,7 @@ export default function AvailabilityCalendar({
             {checkIn.toLocaleDateString()} → {checkOut.toLocaleDateString()}
           </p>
           <p className="text-sm text-muted-foreground mt-2">
-            {Math.ceil(
-              (checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24),
-            )}{" "}
+            {nightsBetween(checkIn, checkOut)}{" "}
             nights
           </p>
         </div>

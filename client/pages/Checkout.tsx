@@ -5,7 +5,7 @@ import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
 import formatCurrency from "@/lib/currency";
-import { formatStayDate, stayLocale } from "@/lib/stay-dates";
+import { formatStayDate, stayLocale, nightsBetween } from "@/lib/stay-dates";
 import { CreditCard, Lock, User, AlertCircle, CheckCircle2 } from "lucide-react";
 import { loadStripe, Stripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
@@ -176,7 +176,7 @@ export default function Checkout() {
           setOfferData(d);
           const ci = new Date(d.checkIn);
           const co = new Date(d.checkOut);
-          const nights = Math.ceil((co.getTime() - ci.getTime()) / (1000 * 60 * 60 * 24));
+          const nights = nightsBetween(ci, co);
           setQuote({
             unit: { id: d.unitId, name: d.unit?.name, maxGuests: d.guests },
             pricing: {

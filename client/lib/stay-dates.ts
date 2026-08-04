@@ -1,5 +1,24 @@
 import type { Language } from "@/lib/translations";
 
+/**
+ * Whole calendar nights between two dates, timezone/DST-safe.
+ *
+ * The old approach — (checkOut - checkIn) / 86400000 on local-midnight Date
+ * objects — broke whenever the stay crossed a daylight-saving change (e.g. the
+ * EU clock change on the last Sunday of October): the span became 10 days + 1
+ * hour and Math.ceil rounded it up to 11 nights on affected devices, while the
+ * server (which uses UTC) correctly counted 10. This normalizes both endpoints
+ * to their calendar day at UTC midnight, so the count is always exact and
+ * identical on mobile, tablet, desktop and the server.
+ */
+export function nightsBetween(checkIn: Date, checkOut: Date): number {
+  if (!(checkIn instanceof Date) || !(checkOut instanceof Date)) return 0;
+  if (Number.isNaN(checkIn.getTime()) || Number.isNaN(checkOut.getTime())) return 0;
+  const a = Date.UTC(checkIn.getFullYear(), checkIn.getMonth(), checkIn.getDate());
+  const b = Date.UTC(checkOut.getFullYear(), checkOut.getMonth(), checkOut.getDate());
+  return Math.round((b - a) / 86400000);
+}
+
 export function stayLocale(language: Language): string {
   switch (language) {
     case "el":
