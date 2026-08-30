@@ -675,6 +675,7 @@ export async function refundPayment(
   bookingId: string,
   userId?: string,
   reason?: string,
+  requesterRole?: string,
 ) {
   const { data: payments } = await supabase
     .from("payments")
@@ -694,6 +695,15 @@ export async function refundPayment(
     .single();
 
   if (!booking) throw new NotFoundError("Booking not found");
+
+  // Refunding money and cancelling a stay is a staff action. A customer may only refund a booking
+  // that is demonstrably theirs; guest bookings have user_id NULL and belong to no account, so a
+  // customer token must never be able to refund one.
+  const isStaff = requesterRole === "ADMIN" || requesterRole === "PROGRAMMER";
+  if (!isStaff && (!booking.user_id || booking.user_id !== userId)) {
+    console.warn(`[REFUND] Denied: user ${userId} (role=${requesterRole ?? "none"}) tried to refund booking ${bookingId}`);
+    throw new AppError(403, "Forbidden");
+  }
 
   const settings = await getPaymentSettings();
   if (!settings.refundDepositOnCancel) {

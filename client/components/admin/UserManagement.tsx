@@ -4,6 +4,7 @@ import formatCurrency from "@/lib/currency";
 import { Search, Filter, Eye, Edit, Mail, Calendar, BookOpen, Phone, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { AdminPaginationBar } from "@/components/admin/AdminPaginationBar";
+import { adminAuthHeaders, adminJsonHeaders } from "@/lib/adminAuthHeaders";
 
 interface User {
   id: string;
@@ -45,7 +46,7 @@ export default function UserManagement() {
         ...(searchTerm && { search: searchTerm })
       });
 
-      const response = await fetch(apiUrl(`/api/admin/users?${params}`));
+      const response = await fetch(apiUrl(`/api/admin/users?${params}`), { headers: adminAuthHeaders() });
       if (response.ok) {
         const data = await response.json();
         setUsers(data.data || data.users || []);
@@ -71,7 +72,7 @@ export default function UserManagement() {
     try {
       const response = await fetch(apiUrl(`/api/admin/users/${userId}/status`), {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: adminJsonHeaders(),
         body: JSON.stringify({ status: newStatus })
       });
 
@@ -286,7 +287,7 @@ function UserDetailsModal({ user, onClose, onStatusUpdate }: any) {
     if (userBookings.length > 0) return; // already loaded
     setLoadingBookings(true);
     try {
-      const res = await fetch(apiUrl(`/api/admin/bookings?userId=${user.id}&pageSize=50`));
+      const res = await fetch(apiUrl(`/api/admin/bookings?userId=${user.id}&pageSize=50`), { headers: adminAuthHeaders() });
       const data = await res.json();
       if (res.ok && data.bookings) {
         setUserBookings(data.bookings);

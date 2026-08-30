@@ -118,6 +118,7 @@ router.post(
         bookingId,
         req.user!.userId,
         reason,
+        req.user!.role,
       );
       res.json({ success: true, data: result });
     } catch (error) {

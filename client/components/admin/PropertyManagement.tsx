@@ -3,6 +3,7 @@ import { normalizeUnitImageList } from "@shared/normalize-unit-images";
 import { apiUrl, imageUrl, placeholderImage } from "@/lib/api";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
+import { adminAuthHeaders, adminJsonHeaders } from "@/lib/adminAuthHeaders";
 
 interface Property {
   id: string;
@@ -61,8 +62,8 @@ export default function PropertyManagement() {
     try {
       console.log("🔍 [PROPERTIES] Fetching data...");
       const [propertiesRes, unitsRes] = await Promise.all([
-        fetch(apiUrl("/api/admin/properties")),
-        fetch(apiUrl("/api/admin/units"))
+        fetch(apiUrl("/api/admin/properties"), { headers: adminAuthHeaders() }),
+        fetch(apiUrl("/api/admin/units"), { headers: adminAuthHeaders() })
       ]);
 
       console.log("🔍 [PROPERTIES] Properties response:", propertiesRes.status, propertiesRes.ok);
@@ -109,6 +110,7 @@ export default function PropertyManagement() {
         
         const uploadResponse = await fetch(apiUrl("/api/admin/upload-image"), {
           method: "POST",
+          headers: adminAuthHeaders(),
           body: imageFormData,
         });
         
@@ -137,9 +139,7 @@ export default function PropertyManagement() {
 
       const response = await fetch(apiUrl("/api/admin/properties"), {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: adminJsonHeaders(),
         body: JSON.stringify(submitData),
       });
 
@@ -183,6 +183,7 @@ export default function PropertyManagement() {
 
       const response = await fetch(apiUrl("/api/admin/units"), {
         method: "POST",
+        headers: adminAuthHeaders(),
         body: fd,
       });
 
@@ -221,7 +222,7 @@ export default function PropertyManagement() {
         const base64 = await compressAndToBase64(formData.mainImage);
         const uploadRes = await fetch(uploadUrl, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: adminJsonHeaders(),
           body: JSON.stringify({
             base64Data: base64,
             filename: `property-main-${Date.now()}-${Math.random().toString(36).slice(2, 9)}.jpg`,
@@ -247,7 +248,7 @@ export default function PropertyManagement() {
       };
       const response = await fetch(putUrl, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: adminJsonHeaders(),
         body: JSON.stringify(body),
       });
       let responseData: any = {};
@@ -285,7 +286,7 @@ export default function PropertyManagement() {
           try {
             const syncRes = await fetch(apiUrl(`/api/admin/units/${u.id}`), {
               method: "PUT",
-              headers: { "Content-Type": "application/json" },
+              headers: adminJsonHeaders(),
               body: JSON.stringify({
                 propertyId: editingProperty.id,
                 name: u.name,
@@ -409,7 +410,7 @@ export default function PropertyManagement() {
           console.log(`[UPDATE UNIT] Step 2b: Compressed, base64 length=${base64?.length ?? 0}`);
           const res = await fetch(uploadUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: adminJsonHeaders(),
             body: JSON.stringify({
               base64Data: base64,
               filename: `unit-${editingUnit.id}-${Date.now()}-${i}-${Math.round(Math.random() * 1e6)}.jpg`,
@@ -458,7 +459,7 @@ export default function PropertyManagement() {
 
       const response = await fetch(putUrl, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: adminJsonHeaders(),
         body: bodyStr,
       });
 
@@ -488,7 +489,7 @@ export default function PropertyManagement() {
           try {
             const syncRes = await fetch(apiUrl(`/api/admin/properties/${propId}`), {
               method: "PUT",
-              headers: { "Content-Type": "application/json" },
+              headers: adminJsonHeaders(),
               body: JSON.stringify({
                 name: prop.name,
                 description: prop.description ?? "",
@@ -524,7 +525,7 @@ export default function PropertyManagement() {
   const handleDeleteProperty = async (id: string) => {
     if (!confirm(t("admin.deletePropertyConfirm"))) return;
     try {
-      const response = await fetch(apiUrl(`/api/admin/properties/${id}`), { method: "DELETE" });
+      const response = await fetch(apiUrl(`/api/admin/properties/${id}`), { method: "DELETE", headers: adminAuthHeaders() });
       if (response.ok) fetchData();
     } catch (error) {
       console.error("Failed to delete property:", error);
@@ -534,7 +535,7 @@ export default function PropertyManagement() {
   const handleDeleteUnit = async (id: string) => {
     if (!confirm(t("admin.deleteUnitConfirm"))) return;
     try {
-      const response = await fetch(apiUrl(`/api/admin/units/${id}`), { method: "DELETE" });
+      const response = await fetch(apiUrl(`/api/admin/units/${id}`), { method: "DELETE", headers: adminAuthHeaders() });
       if (response.ok) fetchData();
     } catch (error) {
       console.error("Failed to delete unit:", error);

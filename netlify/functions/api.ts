@@ -1313,13 +1313,16 @@ export const handler = async (event: any, context: any) => {
           return { statusCode: 401, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Unauthorized' }) };
         }
         let userId: string;
+        let requesterRole: string | undefined;
         try {
           const jwt = await import('jsonwebtoken');
-          const payload = jwt.verify(token, requireJWTSecret()) as { userId: string };
+          const payload = jwt.verify(token, requireJWTSecret()) as { userId: string; role?: string };
           userId = payload.userId;
+          requesterRole = payload.role;
         } catch {
           return { statusCode: 401, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Invalid token' }) };
         }
+        const isStaff = requesterRole === 'ADMIN' || requesterRole === 'PROGRAMMER';
         let body: { bookingId?: string; reason?: string } = {};
         try {
           body = typeof event.body === 'string' ? JSON.parse(event.body || '{}') : event.body || {};
@@ -1338,8 +1341,14 @@ export const handler = async (event: any, context: any) => {
         if (!booking) {
           return { statusCode: 404, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Booking not found' }) };
         }
-        if (booking.user_id && booking.user_id !== userId) {
-          return { statusCode: 403, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Unauthorized' }) };
+        // Refunding money and cancelling a stay is a staff action. A customer may only refund a
+        // booking that is demonstrably theirs. The previous check was `booking.user_id && ...`,
+        // which never ran for guest bookings because their user_id is NULL — and every booking on
+        // this site is a guest booking, so any signed-in customer could refund and cancel any
+        // reservation on the platform by sending its id.
+        if (!isStaff && (!booking.user_id || booking.user_id !== userId)) {
+          console.warn(`[REFUND] Denied: user ${userId} (role=${requesterRole ?? 'none'}) tried to refund booking ${bookingId}`);
+          return { statusCode: 403, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Forbidden' }) };
         }
         const { data: settingsRow } = await supabase.from('payment_settings').select('*').eq('is_active', true).single();
         const refundDepositOnCancel = settingsRow ? Boolean(settingsRow.refund_deposit_on_cancel) : false;
@@ -2835,6 +2844,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // GET /api/admin/users
     if (path === '/api/admin/users' && method === 'GET') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const qs = event.queryStringParameters || {};
       const page = parseInt(qs.page || '1', 10);
       const pageSize = parseInt(qs.pageSize || '10', 10);
@@ -2890,6 +2901,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // GET /api/admin/properties
     if (path === '/api/admin/properties' && method === 'GET') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const { data: properties, error } = await supabase
         .from('properties')
         .select(`
@@ -2935,6 +2948,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // GET /api/admin/units
     if (path === '/api/admin/units' && method === 'GET') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const { data: units, error } = await supabase
         .from('units')
         .select(`
@@ -2981,6 +2996,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // PUT /api/admin/units/:id
     if (path.startsWith('/api/admin/units/') && method === 'PUT') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const id = path.split('/').pop();
       console.log(`🔍 [${requestId}] PUT /api/admin/units/:id — id=${id}, isBase64Encoded=${event.isBase64Encoded}, bodyLength=${(event.body || '').length}`);
 
@@ -3060,6 +3077,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // GET /api/admin/bookings
     if (path === '/api/admin/bookings' && method === 'GET') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const qs = event.queryStringParameters || {};
       const page = parseInt(qs.page || '1', 10);
       const pageSize = parseInt(qs.pageSize || '20', 10);
@@ -3150,6 +3169,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // PUT /api/admin/bookings/:id/status
     if (path.match(/^\/api\/admin\/bookings\/[^/]+\/status$/) && method === 'PUT') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const id = path.split('/')[4];
       let body: { status?: string } = {};
       try {
@@ -3676,6 +3697,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // POST /api/admin/properties
     if (path === '/api/admin/properties' && method === 'POST') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const body = JSON.parse(event.body || '{}');
       console.log(`📝 [${requestId}] Property creation payload:`, JSON.stringify(body, null, 2));
       
@@ -3736,6 +3759,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // PUT /api/admin/properties/:id
     if (path.startsWith('/api/admin/properties/') && path !== '/api/admin/properties' && method === 'PUT') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       const id = path.split('/').pop();
       if (!id) {
         return {
@@ -3803,6 +3828,8 @@ async function handleAdminRoutes(path: string, method: string, supabase: any, ev
 
     // POST /api/admin/upload-image
     if (path === '/api/admin/upload-image' && method === 'POST') {
+      const authErr = await requireStaffAuthNetlify(event);
+      if (authErr) return authErr;
       console.log(`🖼️ [${requestId}] === IMAGE UPLOAD START ===`);
       console.log(`🖼️ [${requestId}] isBase64Encoded=${event.isBase64Encoded}, bodyLength=${(event.body || '').length}`);
       try {

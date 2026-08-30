@@ -5,6 +5,7 @@ import { useLanguage } from "@/hooks/useLanguage";
 import formatCurrency from "@/lib/currency";
 import { formatStayDate, stayLocale } from "@/lib/stay-dates";
 import { AdminPaginationBar } from "@/components/admin/AdminPaginationBar";
+import { adminAuthHeaders, adminJsonHeaders } from "@/lib/adminAuthHeaders";
 
 function formatTimestampLocal(d: string) {
   if (!d) return "—";
@@ -72,7 +73,7 @@ export default function BookingManagement() {
         ...(searchTerm && { search: searchTerm })
       });
 
-      const response = await fetch(apiUrl(`/api/admin/bookings?${params}`));
+      const response = await fetch(apiUrl(`/api/admin/bookings?${params}`), { headers: adminAuthHeaders() });
       if (response.ok) {
         const data = await response.json();
         setBookings(data.bookings || []);
@@ -89,7 +90,7 @@ export default function BookingManagement() {
     try {
       const response = await fetch(apiUrl(`/api/admin/bookings/${bookingId}/status`), {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: adminJsonHeaders(),
         body: JSON.stringify({ status: newStatus })
       });
 
