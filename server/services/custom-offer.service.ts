@@ -2,6 +2,7 @@ import { supabase } from "../lib/db";
 import { NotFoundError, ConflictError, ValidationError, ServerError } from "../lib/errors";
 import { randomBytes } from "crypto";
 import { nanoid } from "nanoid";
+import { computeOfferPaymentSplit, normalizeOfferPaymentSettings } from "../lib/offer-payment-policy";
 
 const BLOCKING_STATUSES = ["CONFIRMED", "COMPLETED", "CHECKED_IN", "CHECKED_OUT", "NO_SHOW"];
 
@@ -117,4 +118,21 @@ export async function getOfferByToken(token: string) {
 
   if (error || !offer) throw new NotFoundError("Offer not found or already used");
   return offer;
+}
+
+/**
+ * Deposit / balance split for an offer, using the live payment_settings.
+ * Same helper the payment intent and the booking insert use, so all three always agree.
+ */
+export async function getOfferPaymentSplit(offer: { custom_total_eur: any; check_in_date: any }) {
+  const { data: settings } = await supabase
+    .from("payment_settings")
+    .select("deposit_percentage, full_payment_threshold_days, balance_charge_days_before")
+    .eq("is_active", true)
+    .maybeSingle();
+  return computeOfferPaymentSplit(
+    Number(offer.custom_total_eur) || 0,
+    offer.check_in_date,
+    normalizeOfferPaymentSettings(settings),
+  );
 }

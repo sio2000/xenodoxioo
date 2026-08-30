@@ -143,6 +143,10 @@ export default function Checkout() {
     customTotalEur: number;
     unit?: { name?: string };
     property?: { name?: string };
+    depositAmount?: number;
+    balanceAmount?: number;
+    isFullPayment?: boolean;
+    scheduledChargeDate?: string | null;
   } | null>(null);
 
   const isOfferFlow = !!offerToken;
@@ -177,6 +181,12 @@ export default function Checkout() {
           const ci = new Date(d.checkIn);
           const co = new Date(d.checkOut);
           const nights = nightsBetween(ci, co);
+          // The deposit split comes from the server (same helper the payment intent uses), so the
+          // amount shown here always equals the amount actually charged. Older responses without
+          // these fields fall back to charging the full amount, which is the previous behaviour.
+          const offerIsFullPayment = d.isFullPayment ?? true;
+          const offerDeposit = typeof d.depositAmount === "number" ? d.depositAmount : d.customTotalEur;
+          const offerBalance = typeof d.balanceAmount === "number" ? d.balanceAmount : 0;
           setQuote({
             unit: { id: d.unitId, name: d.unit?.name, maxGuests: d.guests },
             pricing: {
@@ -188,10 +198,10 @@ export default function Checkout() {
               taxes: 0,
               taxRate: 0,
               totalPrice: d.customTotalEur,
-              depositAmount: d.customTotalEur,
-              balanceAmount: 0,
-              isFullPayment: true,
-              scheduledChargeDate: null,
+              depositAmount: offerDeposit,
+              balanceAmount: offerBalance,
+              isFullPayment: offerIsFullPayment,
+              scheduledChargeDate: d.scheduledChargeDate ?? null,
             },
           });
         } else {
@@ -305,7 +315,7 @@ export default function Checkout() {
           return;
         }
         setClientSecret(paymentJson.data.clientSecret);
-        setPaymentType("FULL");
+        setPaymentType(paymentJson.data.paymentType || "FULL");
         setStep("payment");
       } catch (err) {
         setCheckoutError((err as Error).message || "Something went wrong");

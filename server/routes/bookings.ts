@@ -116,6 +116,9 @@ router.get("/offer/:token", async (req, res, next) => {
     const offer = await customOfferService.getOfferByToken(req.params.token);
     const checkInStr = (offer.check_in_date || "").toString().slice(0, 10);
     const checkOutStr = (offer.check_out_date || "").toString().slice(0, 10);
+    // Server-computed deposit split so checkout can never display a figure that differs from
+    // what createPaymentIntentFromOffer charges.
+    const split = await customOfferService.getOfferPaymentSplit(offer);
     res.json({
       success: true,
       data: {
@@ -128,6 +131,10 @@ router.get("/offer/:token", async (req, res, next) => {
         customTotalEur: Number(offer.custom_total_eur),
         unit: offer.unit,
         property: offer.property,
+        depositAmount: split.depositAmount,
+        balanceAmount: split.balanceAmount,
+        isFullPayment: split.isFullPayment,
+        scheduledChargeDate: split.scheduledChargeDate,
       },
     });
   } catch (error) {

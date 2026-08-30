@@ -491,12 +491,33 @@ export const handler = async (event: any, context: any) => {
       }
       const checkInStr = (offer.check_in_date || '').toString().slice(0, 10);
       const checkOutStr = (offer.check_out_date || '').toString().slice(0, 10);
+      // Server is the source of truth for the deposit split so the checkout page can never show a
+      // figure that differs from what create-intent-from-offer actually charges.
+      const { computeOfferPaymentSplit: computeQuoteSplit, normalizeOfferPaymentSettings: normalizeQuoteSettings } =
+        await import('../../server/lib/offer-payment-policy');
+      const { data: quotePaySettings } = await supabase
+        .from('payment_settings')
+        .select('deposit_percentage, full_payment_threshold_days, balance_charge_days_before')
+        .eq('is_active', true)
+        .maybeSingle();
+      const quoteSplit = computeQuoteSplit(
+        Number(offer.custom_total_eur),
+        offer.check_in_date,
+        normalizeQuoteSettings(quotePaySettings),
+      );
       return {
         statusCode: 200,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           success: true,
-          data: { token: offer.token, unitId: offer.unit_id, propertyId: offer.property_id, checkIn: checkInStr, checkOut: checkOutStr, guests: offer.guests, customTotalEur: Number(offer.custom_total_eur), unit: offer.unit, property: offer.property }
+          data: {
+            token: offer.token, unitId: offer.unit_id, propertyId: offer.property_id, checkIn: checkInStr, checkOut: checkOutStr,
+            guests: offer.guests, customTotalEur: Number(offer.custom_total_eur), unit: offer.unit, property: offer.property,
+            depositAmount: quoteSplit.depositAmount,
+            balanceAmount: quoteSplit.balanceAmount,
+            isFullPayment: quoteSplit.isFullPayment,
+            scheduledChargeDate: quoteSplit.scheduledChargeDate,
+          }
         })
       };
     }
@@ -1381,8 +1402,23 @@ export const handler = async (event: any, context: any) => {
           return { statusCode: 404, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Offer not found or already used' }) };
         }
         console.log('[API] Offer found, unit:', offer.unit_id, 'creating PI...');
-        const amountEur = Number(offer.custom_total_eur) || 0;
+        // Custom offers follow the same deposit rule as a normal booking: charge the deposit now,
+        // let chargeScheduledPayments take the balance before check-in. 100% is charged only when
+        // check-in is inside fullPaymentThresholdDays (the balance day would already have passed).
+        const { computeOfferPaymentSplit, normalizeOfferPaymentSettings } = await import('../../server/lib/offer-payment-policy');
+        const { data: offerPaySettings } = await supabase
+          .from('payment_settings')
+          .select('deposit_percentage, full_payment_threshold_days, balance_charge_days_before')
+          .eq('is_active', true)
+          .maybeSingle();
+        const offerSplit = computeOfferPaymentSplit(
+          Number(offer.custom_total_eur) || 0,
+          offer.check_in_date,
+          normalizeOfferPaymentSettings(offerPaySettings),
+        );
+        const amountEur = offerSplit.amountDueNow;
         const cents = Math.round(amountEur * 100);
+        console.log(`[API] Offer split: ${offerSplit.paymentType} — charging €${amountEur}, balance €${offerSplit.balanceAmount}, daysToCheckIn=${offerSplit.daysToCheckIn}`);
         if (cents < 50) {
           return { statusCode: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: 'Payment amount too small' }) };
         }
@@ -1395,13 +1431,19 @@ export const handler = async (event: any, context: any) => {
             const c = await stripe.customers.create({ email: guestEmail, name: guestName, phone: guestPhone || undefined });
             customerId = c.id;
           }
-          const pi = await stripe.paymentIntents.create({
+          const piParams: any = {
             amount: cents,
             currency: 'eur',
             customer: customerId,
-            metadata: { offerToken, type: 'custom_offer' },
+            metadata: { offerToken, type: 'custom_offer', paymentType: offerSplit.paymentType },
             payment_method_types: ['card'],
-          });
+          };
+          // DEPOSIT bookings must keep the card on file so the scheduled balance charge can run
+          // off-session. Same flag the normal booking flow sets in create-guest-payment-intent.
+          if (!offerSplit.isFullPayment) {
+            piParams.setup_future_usage = 'off_session';
+          }
+          const pi = await stripe.paymentIntents.create(piParams);
           const { error: pendingErr } = await supabase.from('pending_offer_checkouts').insert({
             offer_token: offerToken,
             guest_name: guestName,
@@ -1417,7 +1459,7 @@ export const handler = async (event: any, context: any) => {
           return {
             statusCode: 200,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ success: true, data: { clientSecret: pi.client_secret, paymentIntentId: pi.id, amount: amountEur, paymentType: 'FULL' } })
+            body: JSON.stringify({ success: true, data: { clientSecret: pi.client_secret, paymentIntentId: pi.id, amount: amountEur, paymentType: offerSplit.paymentType } })
           };
         } catch (err: any) {
           return { statusCode: 500, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ success: false, error: err?.message || 'Payment setup failed' }) };
@@ -1488,6 +1530,23 @@ export const handler = async (event: any, context: any) => {
           const customTotal = Number(offer.custom_total_eur) || 0;
           const cancellationToken = randomBytes(32).toString('hex');
 
+          // Derive the split from what Stripe ACTUALLY took rather than recomputing against the
+          // clock, so this fallback and the webhook can never disagree with the charged amount.
+          const { reconcileOfferSplit, normalizeOfferPaymentSettings: normalizeSettings } =
+            await import('../../server/lib/offer-payment-policy');
+          const { data: completePaySettings } = await supabase
+            .from('payment_settings')
+            .select('deposit_percentage, full_payment_threshold_days, balance_charge_days_before')
+            .eq('is_active', true)
+            .maybeSingle();
+          const amountPaidEur = (pi.amount_received || pi.amount || 0) / 100;
+          const split = reconcileOfferSplit(customTotal, checkIn, amountPaidEur, normalizeSettings(completePaySettings));
+
+          // Keep the card on file so the scheduled balance charge can run off-session.
+          const piCustomerId = typeof pi.customer === 'string' ? pi.customer : (pi.customer as any)?.id ?? null;
+          const piPaymentMethodId = typeof pi.payment_method === 'string' ? pi.payment_method : (pi.payment_method as any)?.id ?? null;
+          console.log(`[API] complete-offer-payment split: ${split.paymentType} — paid €${split.amountDueNow}, balance €${split.balanceAmount}`);
+
           const { data: booking, error: bookErr } = await supabase.from('bookings').insert({
             booking_number: bookingNumber,
             unit_id: offer.unit_id,
@@ -1501,19 +1560,23 @@ export const handler = async (event: any, context: any) => {
             cleaning_fee: 0,
             taxes: 0,
             discount_amount: 0,
-            deposit_amount: customTotal,
-            balance_amount: 0,
-            remaining_amount: 0,
+            deposit_amount: split.depositAmount,
+            balance_amount: split.balanceAmount,
+            remaining_amount: split.balanceAmount,
             total_price: customTotal,
             guests: offer.guests,
             guest_name: pending.guest_name,
             guest_email: pending.guest_email,
             guest_phone: pending.guest_phone,
             payment_status: 'PENDING',
-            payment_type: 'FULL',
+            payment_type: split.paymentType,
             deposit_paid: false,
             balance_paid: false,
             status: 'PENDING',
+            scheduled_charge_date: split.scheduledChargeDate,
+            balance_charge_attempt_count: 0,
+            stripe_customer_id: piCustomerId,
+            stripe_payment_method_id: piPaymentMethodId,
             cancellation_token: cancellationToken,
           }).select().single();
 
@@ -1525,14 +1588,15 @@ export const handler = async (event: any, context: any) => {
           const { error: payErr } = await supabase.from('payments').insert({
             booking_id: booking.id,
             user_id: GUEST_USER_ID,
-            amount: customTotal,
+            amount: split.amountDueNow,
             currency: 'EUR',
-            payment_type: 'FULL',
+            payment_type: split.paymentType,
             stripe_payment_intent_id: paymentIntentId,
             stripe_charge_id: chargeId || null,
+            stripe_customer_id: piCustomerId,
             status: 'COMPLETED',
             processed_at: new Date().toISOString(),
-            description: `Full payment (custom offer) for ${bookingNumber}`,
+            description: `${split.isFullPayment ? 'Full payment' : 'Deposit payment'} (custom offer) for ${bookingNumber}`,
           });
           if (payErr) {
             console.error('[API] complete-offer-payment payments insert failed:', payErr);
@@ -1541,11 +1605,11 @@ export const handler = async (event: any, context: any) => {
 
           await supabase.from('bookings').update({
             deposit_paid: true,
-            balance_paid: true,
-            payment_status: 'PAID_FULL',
+            balance_paid: split.isFullPayment,
+            payment_status: split.isFullPayment ? 'PAID_FULL' : 'DEPOSIT_PAID',
             status: 'CONFIRMED',
-            total_paid: customTotal,
-            remaining_amount: 0,
+            total_paid: split.amountDueNow,
+            remaining_amount: split.balanceAmount,
           }).eq('id', booking.id);
 
           await supabase.from('custom_checkout_offers').update({ used_at: new Date().toISOString() }).eq('token', pending.offer_token);
@@ -1566,19 +1630,22 @@ export const handler = async (event: any, context: any) => {
             const { data: fullBooking } = await supabase.from('bookings').select('*, unit:units(*, property:properties(*))').eq('id', booking.id).single();
             const unit = (fullBooking as any)?.unit;
             const property = unit?.property;
+            const balanceLine = split.isFullPayment
+              ? ''
+              : `<li><strong>Paid now:</strong> €${split.amountDueNow.toFixed(2)}</li><li><strong>Remaining balance:</strong> €${split.balanceAmount.toFixed(2)}, charged automatically to the same card on ${new Date(split.scheduledChargeDate as string).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</li>`;
             await resend.emails.send({
               from,
               to: booking.guest_email,
               replyTo: fromEmail,
               subject: 'Payment Receipt - ' + bookingNumber,
-              html: `<h1>Payment Receipt</h1><p>Dear ${booking.guest_name},</p><p>Your payment of €${customTotal.toFixed(2)} has been processed. Booking ${bookingNumber} confirmed.</p><p><a href="${viewUrl}" style="background:#0677A1;color:white;padding:10px 20px;text-decoration:none;border-radius:5px;">View Booking</a></p><p>Best regards,<br/>LEONIDIONHOUSES</p>`,
+              html: `<h1>Payment Receipt</h1><p>Dear ${booking.guest_name},</p><p>Your payment of €${split.amountDueNow.toFixed(2)} has been processed. Booking ${bookingNumber} confirmed.</p><p><a href="${viewUrl}" style="background:#0677A1;color:white;padding:10px 20px;text-decoration:none;border-radius:5px;">View Booking</a></p><p>Best regards,<br/>LEONIDIONHOUSES</p>`,
             });
             await resend.emails.send({
               from,
               to: booking.guest_email,
               replyTo: fromEmail,
               subject: 'Booking Confirmation',
-              html: `<h1>Booking Confirmation</h1><p>Dear ${booking.guest_name},</p><p>Thank you for your booking.</p><ul><li><strong>Booking:</strong> ${bookingNumber}</li><li><strong>Room:</strong> ${property?.name || 'N/A'}</li><li><strong>Arrival:</strong> ${checkInStr}</li><li><strong>Departure:</strong> ${checkOutStr}</li><li><strong>Total:</strong> €${customTotal.toFixed(2)}</li></ul><p><a href="${viewUrl}" style="background:#0677A1;color:white;padding:10px 20px;text-decoration:none;border-radius:5px;">View Booking</a></p>${cancelUrl ? `<p>Need to cancel? <a href="${cancelUrl}" style="color:#0677A1;">Cancel your booking</a></p>` : ''}<p>Best regards,<br/>LEONIDIONHOUSES</p>`,
+              html: `<h1>Booking Confirmation</h1><p>Dear ${booking.guest_name},</p><p>Thank you for your booking.</p><ul><li><strong>Booking:</strong> ${bookingNumber}</li><li><strong>Room:</strong> ${property?.name || 'N/A'}</li><li><strong>Arrival:</strong> ${checkInStr}</li><li><strong>Departure:</strong> ${checkOutStr}</li><li><strong>Total:</strong> €${customTotal.toFixed(2)}</li>${balanceLine}</ul><p><a href="${viewUrl}" style="background:#0677A1;color:white;padding:10px 20px;text-decoration:none;border-radius:5px;">View Booking</a></p>${cancelUrl ? `<p>Need to cancel? <a href="${cancelUrl}" style="color:#0677A1;">Cancel your booking</a></p>` : ''}<p>Best regards,<br/>LEONIDIONHOUSES</p>`,
             });
           }
 

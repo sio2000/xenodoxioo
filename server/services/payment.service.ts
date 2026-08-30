@@ -4,6 +4,7 @@ import {
   addUtcCalendarDays,
   utcCalendarDay,
 } from "../lib/balance-charge-policy";
+import { computeOfferPaymentSplit, reconcileOfferSplit } from "../lib/offer-payment-policy";
 import { NotFoundError, AppError, ValidationError } from "../lib/errors";
 import Stripe from "stripe";
 import {
@@ -277,24 +278,34 @@ export async function createPaymentIntentFromOffer(
 
   if (!offer) throw new NotFoundError("Offer not found or already used");
 
-  const amountEur = Number(offer.custom_total_eur) || 0;
+  const settings = await getPaymentSettings();
+  // Custom offers follow the same deposit rule as normal bookings: charge the deposit now and let
+  // chargeScheduledPayments take the balance before check-in. 100% only inside the threshold.
+  const split = computeOfferPaymentSplit(Number(offer.custom_total_eur) || 0, offer.check_in_date, settings);
+  const amountEur = split.amountDueNow;
   const cents = toCents(amountEur);
   if (cents < 50) throw new ValidationError("Payment amount too small (min €0.50)");
 
-  const settings = await getPaymentSettings();
   const stripe = getStripe();
   const customerId = await ensureStripeCustomer(guestEmail, guestName, guestPhone);
 
-  const paymentIntent = await stripe.paymentIntents.create({
+  const intentParams: Stripe.PaymentIntentCreateParams = {
     amount: cents,
     currency: settings.currency.toLowerCase(),
     customer: customerId,
     metadata: {
       offerToken: offerToken,
       type: "custom_offer",
+      paymentType: split.paymentType,
     },
     payment_method_types: ["card"],
-  });
+  };
+  // Keep the card on file so the scheduled balance charge can run off-session.
+  if (!split.isFullPayment) {
+    intentParams.setup_future_usage = "off_session";
+  }
+
+  const paymentIntent = await stripe.paymentIntents.create(intentParams);
 
   const { data: pending, error: pendingErr } = await supabase
     .from("pending_offer_checkouts")
@@ -317,7 +328,7 @@ export async function createPaymentIntentFromOffer(
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     amount: amountEur,
-    paymentType: "FULL",
+    paymentType: split.paymentType,
   };
 }
 
@@ -362,6 +373,29 @@ export async function createBookingFromOffer(paymentIntentId: string, chargeId?:
   const customTotal = Number(offer.custom_total_eur) || 0;
   const cancellationToken = randomBytes(32).toString("hex");
 
+  // Derive the split from what Stripe ACTUALLY took rather than recomputing against the clock,
+  // so the booking row can never disagree with the amount that was charged.
+  // A DEPOSIT booking also needs the Stripe customer and the card kept on file, otherwise
+  // chargeScheduledPayments cannot take the balance and auto-cancels the booking.
+  const offerSettings = await getPaymentSettings();
+  let stripeCustomerId: string | null = null;
+  let stripePaymentMethodId: string | null = null;
+  let amountPaidEur: number | null = null;
+  try {
+    const pi = await getStripe().paymentIntents.retrieve(paymentIntentId);
+    stripeCustomerId = typeof pi.customer === "string" ? pi.customer : pi.customer?.id ?? null;
+    stripePaymentMethodId = typeof pi.payment_method === "string" ? pi.payment_method : pi.payment_method?.id ?? null;
+    amountPaidEur = (pi.amount_received || pi.amount || 0) / 100;
+  } catch (e: any) {
+    console.error("[PAYMENT] Could not retrieve PI for offer fulfilment:", e?.message || e);
+  }
+  if (amountPaidEur === null) {
+    // Without the charged amount the booking totals would be a guess; let the webhook handle it.
+    console.error("[PAYMENT] Aborting offer fulfilment for PI", paymentIntentId, "- charged amount unknown");
+    return null;
+  }
+  const split = reconcileOfferSplit(customTotal, checkIn, amountPaidEur, offerSettings);
+
   const { data: booking, error: bookErr } = await supabase
     .from("bookings")
     .insert({
@@ -377,20 +411,23 @@ export async function createBookingFromOffer(paymentIntentId: string, chargeId?:
       cleaning_fee: 0,
       taxes: 0,
       discount_amount: 0,
-      deposit_amount: customTotal,
-      balance_amount: 0,
-      remaining_amount: 0,
+      deposit_amount: split.depositAmount,
+      balance_amount: split.balanceAmount,
+      remaining_amount: split.balanceAmount,
       total_price: customTotal,
       guests: offer.guests,
       guest_name: pending.guest_name,
       guest_email: pending.guest_email,
       guest_phone: pending.guest_phone,
       payment_status: "PENDING",
-      payment_type: "FULL",
+      payment_type: split.paymentType,
       deposit_paid: false,
       balance_paid: false,
       status: "PENDING",
-      stripe_customer_id: null,
+      scheduled_charge_date: split.scheduledChargeDate,
+      balance_charge_attempt_count: 0,
+      stripe_customer_id: stripeCustomerId,
+      stripe_payment_method_id: stripePaymentMethodId,
       cancellation_token: cancellationToken,
     })
     .select()
@@ -406,26 +443,26 @@ export async function createBookingFromOffer(paymentIntentId: string, chargeId?:
     .insert({
       booking_id: booking.id,
       user_id: "00000000-0000-0000-0000-000000000001",
-      amount: customTotal,
+      amount: split.amountDueNow,
       currency: "EUR",
-      payment_type: "FULL",
+      payment_type: split.paymentType,
       stripe_payment_intent_id: paymentIntentId,
       stripe_charge_id: chargeId || null,
-      stripe_customer_id: null,
+      stripe_customer_id: stripeCustomerId,
       status: "COMPLETED",
       processed_at: new Date().toISOString(),
-      description: `Full payment (custom offer) for booking ${bookingNumber}`,
+      description: `${split.isFullPayment ? "Full payment" : "Deposit payment"} (custom offer) for booking ${bookingNumber}`,
     });
 
   await supabase
     .from("bookings")
     .update({
       deposit_paid: true,
-      balance_paid: true,
-      payment_status: "PAID_FULL",
+      balance_paid: split.isFullPayment,
+      payment_status: split.isFullPayment ? "PAID_FULL" : "DEPOSIT_PAID",
       status: "CONFIRMED",
-      total_paid: customTotal,
-      remaining_amount: 0,
+      total_paid: split.amountDueNow,
+      remaining_amount: split.balanceAmount,
     })
     .eq("id", booking.id);
 
@@ -436,7 +473,10 @@ export async function createBookingFromOffer(paymentIntentId: string, chargeId?:
 
   await supabase.from("pending_offer_checkouts").delete().eq("id", pending.id);
 
-  sendEmailsAfterPayment(booking.id, "FULL", { status: "CONFIRMED", payment_status: "PAID_FULL" }).catch((err) =>
+  sendEmailsAfterPayment(booking.id, split.paymentType, {
+    status: "CONFIRMED",
+    payment_status: split.isFullPayment ? "PAID_FULL" : "DEPOSIT_PAID",
+  }).catch((err) =>
     console.error("[PAYMENT] Offer booking email failed:", err),
   );
 
@@ -854,7 +894,7 @@ export async function chargeScheduledPayments(): Promise<{
   ) => {
     await supabase.from("payments").insert({
       booking_id: b.id,
-      user_id: b.user_id || "00000000-0000-0000-0000-000000000000",
+      user_id: b.user_id || GUEST_USER_ID,
       amount,
       currency: settings.currency,
       payment_type: "BALANCE",
@@ -944,7 +984,7 @@ export async function chargeScheduledPayments(): Promise<{
         const ok = paymentIntent.status === "succeeded";
         await supabase.from("payments").insert({
           booking_id: booking.id,
-          user_id: booking.user_id || "00000000-0000-0000-0000-000000000000",
+          user_id: booking.user_id || GUEST_USER_ID,
           amount: remaining,
           currency: settings.currency,
           payment_type: "BALANCE",
