@@ -1,6 +1,12 @@
 import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
+import {
+  buildBookingUpdateAfterPayment,
+  depositBookingCanBeCharged,
+  paymentMethodIdFrom,
+  customerIdFrom,
+} from "../../server/lib/booking-payment-update";
 
 export const handler = async (event: any) => {
   if (event.httpMethod !== "POST") {
@@ -71,17 +77,47 @@ export const handler = async (event: any) => {
       }).eq("id", payment.id);
 
       const payType = payment.payment_type || "FULL";
-      const directUpdate: Record<string, any> = {
-        status: "CONFIRMED",
-        payment_status: payType === "FULL" ? "PAID_FULL" : "DEPOSIT_PAID",
-        total_paid: Number(payment.amount),
-      };
-      if (payType === "FULL") {
-        directUpdate.deposit_paid = true;
-        directUpdate.balance_paid = true;
-        directUpdate.remaining_amount = 0;
-      }
+
+      // This fallback runs the moment Stripe resolves in the browser and usually beats the
+      // webhook. Whichever path lands first marks the payment COMPLETED and the other one skips,
+      // so this MUST write everything the webhook would — above all the card, without which the
+      // scheduled balance charge fails and auto-cancels a booking the guest already paid for.
+      const { data: bookingRow } = await supabase
+        .from("bookings")
+        .select("total_price, check_in_date")
+        .eq("id", bookingId)
+        .single();
+
+      const { data: completedPayments } = await supabase
+        .from("payments")
+        .select("amount")
+        .eq("booking_id", bookingId)
+        .eq("status", "COMPLETED");
+      const totalPaid = completedPayments?.reduce((s: number, p: any) => s + Number(p.amount), 0) || Number(payment.amount);
+
+      const { data: paySettings } = await supabase
+        .from("payment_settings")
+        .select("balance_charge_days_before")
+        .eq("is_active", true)
+        .maybeSingle();
+
+      const directUpdate = buildBookingUpdateAfterPayment({
+        paymentType: payType,
+        totalPaid,
+        totalPrice: Number(bookingRow?.total_price) || 0,
+        checkInDate: bookingRow?.check_in_date ?? new Date().toISOString(),
+        balanceChargeDaysBefore: Number(paySettings?.balance_charge_days_before) || 21,
+        stripePaymentMethodId: paymentMethodIdFrom(pi),
+        stripeCustomerId: customerIdFrom(pi),
+      });
+
       await supabase.from("bookings").update(directUpdate).eq("id", bookingId);
+
+      if (payType === "DEPOSIT" && !depositBookingCanBeCharged(directUpdate)) {
+        console.error(
+          `[confirm-payment-status] Booking ${bookingId} is DEPOSIT_PAID without customer/payment method (customer=${directUpdate.stripe_customer_id}, pm=${directUpdate.stripe_payment_method_id}) — the balance charge will fail and auto-cancel it`
+        );
+      }
 
       // Send confirmation emails (frontend polling path - webhook may not fire)
       const apiKey = process.env.RESEND_API_KEY;

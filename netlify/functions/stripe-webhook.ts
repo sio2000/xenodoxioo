@@ -7,6 +7,12 @@ import {
   normalizeOfferPaymentSettings,
   parseOfferDate,
 } from "../../server/lib/offer-payment-policy";
+import {
+  buildBookingUpdateAfterPayment,
+  depositBookingCanBeCharged,
+  paymentMethodIdFrom,
+  customerIdFrom,
+} from "../../server/lib/booking-payment-update";
 
 const GUEST_USER_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -308,6 +314,49 @@ async function processOfferPayment(
   console.log("[WEBHOOK-OFFER] DONE — booking", bookingNumber, "created, status CONFIRMED");
 }
 
+/**
+ * Repair a DEPOSIT booking whose payment was completed by the client-side confirm-status fallback
+ * before this webhook arrived. chargeScheduledPayments needs BOTH the Stripe customer and the
+ * saved card; if either is missing it fails twice and cancels the booking. Idempotent: it only
+ * writes fields that are actually missing, and never touches a booking that is already complete.
+ */
+async function backfillDepositCard(
+  supabase: ReturnType<typeof createClient>,
+  payment: any,
+  paymentIntentId: string,
+  pi: Stripe.PaymentIntent
+) {
+  if (payment.payment_type !== "DEPOSIT") return;
+
+  const { data: booking } = await supabase
+    .from("bookings")
+    .select("id, booking_number, stripe_customer_id, stripe_payment_method_id, payment_status, status")
+    .eq("id", payment.booking_id)
+    .maybeSingle();
+  if (!booking) return;
+  if (depositBookingCanBeCharged(booking as any)) return;
+
+  const patch: Record<string, any> = {};
+  if (!booking.stripe_payment_method_id) {
+    const pm = paymentMethodIdFrom(pi);
+    if (pm) patch.stripe_payment_method_id = pm;
+  }
+  if (!booking.stripe_customer_id) {
+    const cust = customerIdFrom(pi);
+    if (cust) patch.stripe_customer_id = cust;
+  }
+  if (Object.keys(patch).length === 0) {
+    console.error(
+      `[WEBHOOK-BACKFILL] Booking ${booking.booking_number} still has no card on PI ${paymentIntentId} — the balance charge cannot run`
+    );
+    return;
+  }
+
+  const { error } = await supabase.from("bookings").update(patch).eq("id", booking.id);
+  if (error) console.error("[WEBHOOK-BACKFILL] Failed:", error.message);
+  else console.log(`[WEBHOOK-BACKFILL] Restored ${Object.keys(patch).join(", ")} on ${booking.booking_number}`);
+}
+
 async function processSuccessfulPayment(
   supabase: ReturnType<typeof createClient>,
   stripe: Stripe,
@@ -331,7 +380,14 @@ async function processSuccessfulPayment(
     return;
   }
 
-  if (payment.status === "COMPLETED") return;
+  if (payment.status === "COMPLETED") {
+    // Already handled — normally by the client-side confirm-status fallback, which also sent the
+    // emails, so do not process (or re-send) anything here. Only repair a deposit booking that
+    // was left without the card it needs for the scheduled balance charge; without this backfill
+    // such a booking is auto-cancelled three weeks later even though the guest paid.
+    await backfillDepositCard(supabase, payment, paymentIntentId, pi);
+    return;
+  }
 
   await supabase
     .from("payments")
@@ -359,39 +415,31 @@ async function processSuccessfulPayment(
   const totalPaid = completedPayments?.reduce((s: number, p: any) => s + Number(p.amount), 0) || 0;
   const totalPrice = Number(booking.total_price) || 0;
 
-  const update: Record<string, any> = { total_paid: totalPaid };
+  const { data: paySettings } = await supabase
+    .from("payment_settings")
+    .select("balance_charge_days_before")
+    .eq("is_active", true)
+    .maybeSingle();
 
-    if (payment.payment_type === "DEPOSIT") {
-    update.deposit_paid = true;
-    update.payment_status = "DEPOSIT_PAID";
-    update.status = "CONFIRMED";
-    update.balance_charge_attempt_count = 0;
-    const { data: paySettings } = await supabase
-      .from("payment_settings")
-      .select("balance_charge_days_before")
-      .eq("is_active", true)
-      .maybeSingle();
-    const balDays = Number(paySettings?.balance_charge_days_before) || 21;
-    const checkIn = new Date(booking.check_in_date);
-    checkIn.setDate(checkIn.getDate() - balDays);
-    update.scheduled_charge_date = checkIn.toISOString();
-    update.remaining_amount = totalPrice - totalPaid;
-    const pi = await stripe.paymentIntents.retrieve(paymentIntentId);
-    if (pi.payment_method && typeof pi.payment_method === "string") {
-      update.stripe_payment_method_id = pi.payment_method;
-    }
-  } else if (payment.payment_type === "BALANCE") {
-    update.balance_paid = true;
-    if (totalPaid >= totalPrice * 0.99) update.payment_status = "PAID_FULL";
-  } else if (payment.payment_type === "FULL") {
-    update.deposit_paid = true;
-    update.balance_paid = true;
-    update.payment_status = "PAID_FULL";
-    update.status = "CONFIRMED";
-    update.remaining_amount = 0;
-  }
+  // Same builder the client-side confirm-status fallback uses, so the two can never write a
+  // different booking state for the same payment.
+  const update = buildBookingUpdateAfterPayment({
+    paymentType: payment.payment_type,
+    totalPaid,
+    totalPrice,
+    checkInDate: booking.check_in_date,
+    balanceChargeDaysBefore: Number(paySettings?.balance_charge_days_before) || 21,
+    stripePaymentMethodId: paymentMethodIdFrom(pi),
+    stripeCustomerId: customerIdFrom(pi),
+  });
 
   await supabase.from("bookings").update(update).eq("id", booking.id);
+
+  if (payment.payment_type === "DEPOSIT" && !depositBookingCanBeCharged(update)) {
+    console.error(
+      `[WEBHOOK] Booking ${booking.booking_number} is DEPOSIT_PAID without customer/payment method — the balance charge will fail and auto-cancel it`
+    );
+  }
 
   // Send emails via Resend
   const frontendUrl = process.env.FRONTEND_URL || "https://www.leonidionhouses.com";

@@ -5,6 +5,12 @@ import {
   utcCalendarDay,
 } from "../lib/balance-charge-policy";
 import { computeOfferPaymentSplit, reconcileOfferSplit } from "../lib/offer-payment-policy";
+import {
+  buildBookingUpdateAfterPayment,
+  depositBookingCanBeCharged,
+  paymentMethodIdFrom,
+  customerIdFrom,
+} from "../lib/booking-payment-update";
 import { NotFoundError, AppError, ValidationError } from "../lib/errors";
 import Stripe from "stripe";
 import {
@@ -565,41 +571,22 @@ async function updateBookingAfterPayment(
 
   console.log(`[BOOKING-UPDATE] totalPaid=${totalPaid}, totalPrice=${totalPrice}, paymentType=${paymentType}`);
 
-  const update: Record<string, any> = { total_paid: totalPaid };
+  // Same builder the Netlify webhook and the client-side confirm-status fallback use, so all
+  // three paths always leave the booking in an identical, chargeable state.
+  const update = buildBookingUpdateAfterPayment({
+    paymentType,
+    totalPaid,
+    totalPrice,
+    checkInDate: booking.check_in_date,
+    balanceChargeDaysBefore: settings.balanceChargeDaysBefore,
+    stripePaymentMethodId: paymentMethodIdFrom(paymentIntent),
+    stripeCustomerId: customerIdFrom(paymentIntent),
+  });
 
-  if (paymentType === "DEPOSIT") {
-    update.deposit_paid = true;
-    update.payment_status = "DEPOSIT_PAID";
-    update.status = "CONFIRMED";
-    update.balance_charge_attempt_count = 0;
-
-    const scheduledDate = new Date(booking.check_in_date);
-    scheduledDate.setDate(scheduledDate.getDate() - settings.balanceChargeDaysBefore);
-    update.scheduled_charge_date = scheduledDate.toISOString();
-    update.remaining_amount = totalPrice - totalPaid;
-    update.payment_type = "DEPOSIT";
-
-    if (paymentIntent.payment_method && typeof paymentIntent.payment_method === "string") {
-      update.stripe_payment_method_id = paymentIntent.payment_method;
-    }
-  } else if (paymentType === "BALANCE") {
-    update.balance_paid = true;
-    if (totalPaid >= totalPrice * 0.99) {
-      update.payment_status = "PAID_FULL";
-      update.remaining_amount = 0;
-    }
-  } else if (paymentType === "FULL") {
-    update.deposit_paid = true;
-    update.balance_paid = true;
-    update.payment_status = "PAID_FULL";
-    update.status = "CONFIRMED";
-    update.remaining_amount = 0;
-    update.payment_type = "FULL";
-    update.balance_charge_attempt_count = 0;
-  }
-
-  if (paymentIntent.customer) {
-    update.stripe_customer_id = paymentIntent.customer as string;
+  if (paymentType === "DEPOSIT" && !depositBookingCanBeCharged(update as any)) {
+    console.error(
+      `[BOOKING-UPDATE] Booking ${bookingId} is DEPOSIT_PAID without customer/payment method — the balance charge will fail and auto-cancel it`,
+    );
   }
 
   console.log(`[BOOKING-UPDATE] Applying update:`, JSON.stringify(update));
@@ -1109,15 +1096,25 @@ export async function confirmPaymentStatus(bookingId: string) {
       console.error(`[CONFIRM] processSuccessfulPayment failed:`, processError.message);
       console.log(`[CONFIRM] Applying direct fallback update for booking ${bookingId}...`);
       const payType = payment.payment_type || "FULL";
-      const directUpdate: Record<string, any> = {
-        status: "CONFIRMED",
-        payment_status: payType === "FULL" ? "PAID_FULL" : "DEPOSIT_PAID",
-        total_paid: payment.amount,
-      };
-      if (payType === "FULL") {
-        directUpdate.deposit_paid = true;
-        directUpdate.balance_paid = true;
-        directUpdate.remaining_amount = 0;
+      const { data: bookingRow } = await supabase
+        .from("bookings")
+        .select("total_price, check_in_date")
+        .eq("id", bookingId)
+        .single();
+      const fallbackSettings = await getPaymentSettings();
+      // Shared builder, so even this last-resort path stores the card a DEPOSIT needs for the
+      // scheduled balance charge. Without it the booking is auto-cancelled weeks later.
+      const directUpdate = buildBookingUpdateAfterPayment({
+        paymentType: payType,
+        totalPaid: Number(payment.amount),
+        totalPrice: Number(bookingRow?.total_price) || 0,
+        checkInDate: bookingRow?.check_in_date ?? new Date().toISOString(),
+        balanceChargeDaysBefore: fallbackSettings.balanceChargeDaysBefore,
+        stripePaymentMethodId: paymentMethodIdFrom(pi),
+        stripeCustomerId: customerIdFrom(pi),
+      });
+      if (payType === "DEPOSIT" && !depositBookingCanBeCharged(directUpdate as any)) {
+        console.error(`[CONFIRM] Booking ${bookingId} is DEPOSIT_PAID without customer/payment method — the balance charge will fail and auto-cancel it`);
       }
       const { error: fallbackErr } = await supabase.from("bookings").update(directUpdate).eq("id", bookingId);
       if (fallbackErr) {

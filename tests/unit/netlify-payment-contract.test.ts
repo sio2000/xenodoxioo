@@ -44,15 +44,28 @@ describe("Netlify stripe-webhook - scheduled_charge_date 21 days", () => {
   const path = join(__dirname, "../../netlify/functions/stripe-webhook.ts");
   const source = readFileSync(path, "utf-8");
 
-  it("sets scheduled_charge_date on DEPOSIT from payment_settings.balance_charge_days_before", () => {
-    expect(source).toContain("scheduled_charge_date");
-    expect(source).toContain("setDate");
+  // The DEPOSIT update now lives in the shared builder (server/lib/booking-payment-update.ts) so
+  // the webhook, the client-side confirm-status fallback and the Express service cannot drift
+  // apart. These assertions check the webhook still feeds it the right inputs; the resulting
+  // values are verified behaviourally in tests/unit/deposit-balance-integrity.test.ts.
+  it("reads balance_charge_days_before and passes it to the shared builder", () => {
     expect(source).toContain("balance_charge_days_before");
-    expect(source).toContain("balDays");
+    expect(source).toContain("buildBookingUpdateAfterPayment");
+    expect(source).toContain("balanceChargeDaysBefore");
+  });
+
+  it("the shared builder sets scheduled_charge_date from that setting", () => {
+    const helper = readFileSync(join(__dirname, "../../server/lib/booking-payment-update.ts"), "utf-8");
+    expect(helper).toContain("scheduled_charge_date");
+    expect(helper).toContain("scheduledBalanceChargeDate");
+    expect(helper).toContain("setUTCDate");
   });
 
   it("updates DEPOSIT_PAID and stores stripe_payment_method_id for future charge", () => {
-    expect(source).toContain("DEPOSIT_PAID");
-    expect(source).toContain("stripe_payment_method_id");
+    const helper = readFileSync(join(__dirname, "../../server/lib/booking-payment-update.ts"), "utf-8");
+    expect(helper).toContain("DEPOSIT_PAID");
+    expect(helper).toContain("stripe_payment_method_id");
+    // The webhook must actually supply the card, not just rely on the builder accepting one.
+    expect(source).toContain("paymentMethodIdFrom");
   });
 });
