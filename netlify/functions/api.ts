@@ -2158,7 +2158,19 @@ async function handleInquiriesRoutes(path: string, method: string, supabase: any
           <a href="${dashboardUrl}" style="background-color: #0677A1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">View Enquiries</a>
           <p>Best regards,<br/>LEONIDIONHOUSES</p>
         `;
-        await resend.emails.send({ from, to: [adminEmail], replyTo: fromEmail, subject: `New enquiry from ${guestName} - ${propertyName}`, html }).catch((err: any) => console.error('[INQUIRY] Email failed:', err));
+        const subject = `New enquiry from ${guestName} - ${propertyName}`;
+        // Notify admin + owner Yahoo mailboxes. Override via ENQUIRY_NOTIFY_EMAILS="a@x.com,b@y.com".
+        const extraNotify = process.env.ENQUIRY_NOTIFY_EMAILS
+          ? process.env.ENQUIRY_NOTIFY_EMAILS.split(',').map((s) => s.trim()).filter(Boolean)
+          : ['ggmericas@yahoo.com', 'leonidionhouses@yahoo.com'];
+        const recipients = Array.from(
+          new Set([adminEmail, ...extraNotify].map((e) => e.toLowerCase()))
+        );
+        for (const to of recipients) {
+          await resend.emails
+            .send({ from, to: [to], replyTo: fromEmail, subject, html })
+            .catch((err: any) => console.error('[INQUIRY] Email failed for', to, ':', err));
+        }
       }
       return {
         statusCode: 201,
