@@ -508,12 +508,32 @@ export async function sendInquiryNotificationEmail(
     <p>Best regards,<br/>LEONIDIONHOUSES</p>
   `;
 
-  return sendEmail({
+  const subject = `New enquiry from ${inquiry.guest_name} - ${propertyName}`;
+
+  const primary = await sendEmail({
     to: adminEmail,
-    subject: `New enquiry from ${inquiry.guest_name} - ${propertyName}`,
+    subject,
     html,
     type: "INQUIRY_NEW",
   });
+
+  // Also notify the owner mailboxes (Yahoo). Env override: ENQUIRY_NOTIFY_EMAILS="a@x.com,b@y.com".
+  // Defaults match the inbound-email forwarder recipients.
+  const extraRecipients = (
+    process.env.ENQUIRY_NOTIFY_EMAILS
+      ? process.env.ENQUIRY_NOTIFY_EMAILS.split(",").map((s) => s.trim()).filter(Boolean)
+      : ["ggmericas@yahoo.com", "leonidionhouses@yahoo.com"]
+  ).filter((e) => e.toLowerCase() !== adminEmail.toLowerCase());
+
+  for (const to of extraRecipients) {
+    try {
+      await sendEmail({ to, subject, html, type: "INQUIRY_NEW" });
+    } catch (err) {
+      console.error("[INQUIRY] Extra notification failed for", to, err);
+    }
+  }
+
+  return primary;
 }
 
 /**
