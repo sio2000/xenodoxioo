@@ -2,7 +2,7 @@ import Layout from "@/components/Layout";
 import { apiUrl } from "@/lib/api";
 import { Link, useNavigate } from "react-router-dom";
 import { Mail, Lock, User } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
 
 export default function Register() {
@@ -17,6 +17,31 @@ export default function Register() {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Anti-bot: signed token from the server + hidden honeypot field (see server/lib/register-guard.ts)
+  const formToken = useRef<{ token: string; at: number } | null>(null);
+  const honeypotRef = useRef<HTMLInputElement>(null);
+
+  const fetchFormToken = async () => {
+    try {
+      const res = await fetch(apiUrl("/api/auth/register-challenge"), { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      formToken.current = res.ok && json?.data?.token ? { token: json.data.token, at: Date.now() } : null;
+    } catch {
+      formToken.current = null;
+    }
+  };
+
+  useEffect(() => {
+    fetchFormToken();
+  }, []);
+
+  /** The server rejects tokens younger than 3s; wait out any remainder (humans never notice). */
+  const waitForMinFillTime = async () => {
+    const at = formToken.current?.at;
+    if (at === undefined) return;
+    const remaining = 3500 - (Date.now() - at);
+    if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData((prev) => ({
@@ -37,24 +62,40 @@ export default function Register() {
     setIsLoading(true);
     try {
       console.log("🔍 [AUTH] Registering user...", { email: formData.email });
-      const response = await fetch(apiUrl("/api/auth/register"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: formData.email,
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          password: formData.password,
-        }),
-      });
+      const submit = async () => {
+        if (!formToken.current) await fetchFormToken();
+        await waitForMinFillTime();
+        const response = await fetch(apiUrl("/api/auth/register"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: formData.email,
+            firstName: formData.firstName,
+            lastName: formData.lastName,
+            password: formData.password,
+            formToken: formToken.current?.token ?? "",
+            hp_extra: honeypotRef.current?.value ?? "",
+          }),
+        });
+        const json = await response.json().catch(() => ({}));
+        return { response, json };
+      };
 
-      const json = await response.json().catch(() => ({}));
+      let { response, json } = await submit();
+
+      // Expired/missing form token (e.g. tab left open for a day): get a fresh one and retry once.
+      if (!response.ok && typeof json?.code === "string" && json.code.startsWith("FORM_")) {
+        await fetchFormToken();
+        ({ response, json } = await submit());
+      }
 
       if (!response.ok) {
         console.error("❌ [AUTH] Registration failed:", json);
-        setError(json.error || "Unable to create account. Please try again.");
+        if (json?.code === "EMAIL_TOO_MANY_DOTS") setError(t("auth.gmailDots"));
+        else if (typeof json?.code === "string" && json.code.startsWith("FORM_")) setError(t("auth.formRetry"));
+        else setError(json.error || "Unable to create account. Please try again.");
         return;
       }
 
@@ -190,6 +231,23 @@ export default function Register() {
                   placeholder={t("auth.passwordPlaceholder")}
                 />
               </div>
+            </div>
+
+            {/* Honeypot: invisible to people, bots fill it. Leave empty. */}
+            <div
+              aria-hidden="true"
+              className="absolute -left-[10000px] top-auto w-px h-px overflow-hidden"
+            >
+              <label htmlFor="hp_extra">Leave this field empty</label>
+              <input
+                ref={honeypotRef}
+                type="text"
+                id="hp_extra"
+                name="hp_extra"
+                tabIndex={-1}
+                autoComplete="off"
+                defaultValue=""
+              />
             </div>
 
             {/* Terms */}

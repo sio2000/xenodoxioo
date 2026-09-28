@@ -444,6 +444,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "auth.createButton": "Create Account",
     "auth.creatingAccount": "Creating Account...",
     "auth.passwordMismatch": "Passwords do not match!",
+    "auth.gmailDots": "Gmail ignores dots in addresses. Please enter your Gmail address without the dots.",
+    "auth.formRetry": "Something went wrong. Please try again.",
     "auth.password": "Password",
     "auth.confirmPassword": "Confirm Password",
     "auth.haveAccount": "Already have an account?",
@@ -1167,6 +1169,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "auth.signInMessage": "Connectez-vous à votre compte LEONIDIONHOUSES",
     "auth.signInButton": "Se connecter",
     "auth.passwordMismatch": "Les mots de passe ne correspondent pas!",
+    "auth.gmailDots": "Gmail ignore les points dans les adresses. Veuillez saisir votre adresse Gmail sans les points.",
+    "auth.formRetry": "Une erreur s'est produite. Veuillez réessayer.",
     "auth.password": "Mot de passe",
     "auth.confirmPassword": "Confirmer le mot de passe",
 
@@ -2117,6 +2121,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "auth.signInMessage": "Melden dich bei deinem LEONIDIONHOUSES-Konto an",
     "auth.signInButton": "Anmelden",
     "auth.passwordMismatch": "Passwörter stimmen nicht überein!",
+    "auth.gmailDots": "Gmail ignoriert Punkte in Adressen. Bitte geben Sie Ihre Gmail-Adresse ohne Punkte ein.",
+    "auth.formRetry": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
     "auth.password": "Passwort",
     "auth.confirmPassword": "Passwort bestätigen",
 
@@ -3091,6 +3097,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "auth.signInMessage": "Συνδεθείτε στο λογαριασμό σας LEONIDIONHOUSES",
     "auth.signInButton": "Σύνδεση",
     "auth.passwordMismatch": "Οι κωδικοί δεν ταιριάζουν!",
+    "auth.gmailDots": "Το Gmail αγνοεί τις τελείες στις διευθύνσεις. Παρακαλώ γράψτε τη διεύθυνση Gmail χωρίς τις τελείες.",
+    "auth.formRetry": "Κάτι πήγε στραβά. Παρακαλώ δοκιμάστε ξανά.",
     "auth.password": "Κωδικός πρόσβασης",
     "auth.confirmPassword": "Επιβεβαίωση κωδικού",
 

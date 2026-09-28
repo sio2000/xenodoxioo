@@ -4,6 +4,12 @@ import { z } from "zod";
 import { validate } from "../middleware/validation";
 import { authenticate } from "../middleware/auth";
 import * as authService from "../services/auth.service";
+import {
+    checkRegisterAttempt,
+    fakeRegisterSuccess,
+    issueRegisterToken,
+    logRegisterBlock,
+} from "../lib/register-guard";
 
 const router = Router();
 
@@ -50,9 +56,31 @@ const changePasswordSchema = z.object({
 
 // Routes
 
+// Signed form token for the anti-bot guard
+router.get("/register-challenge", (req, res) => {
+    const token = issueRegisterToken();
+    res.set("Cache-Control", "no-store");
+    if (!token) {
+        res.status(503).json({ success: false, error: "Registration is temporarily unavailable" });
+        return;
+    }
+    res.json({ success: true, data: { token } });
+});
+
 // Register
 router.post("/register", validate(registerSchema), async (req, res, next) => {
     try {
+        // Anti-bot guard runs before anything touches the database.
+        const guard = checkRegisterAttempt(req.body);
+        if (guard) {
+            logRegisterBlock(guard.reason, req.body?.email, req.headers);
+            res.status(guard.status).json(
+                guard.silent
+                    ? fakeRegisterSuccess(req.body)
+                    : { success: false, error: guard.error, code: guard.code },
+            );
+            return;
+        }
         const { email, firstName, lastName, password } = req.body;
         const user = await authService.registerUser(
             email,

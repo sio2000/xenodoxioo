@@ -1794,6 +1794,17 @@ async function handleAuthRoutes(path: string, method: string, supabase: any, eve
     const JWT_EXPIRY = process.env.JWT_EXPIRY || '7d';
     const JWT_REFRESH_EXPIRY = process.env.JWT_REFRESH_EXPIRY || '30d';
 
+    // GET /api/auth/register-challenge — signed form token for the anti-bot guard
+    if (path === '/api/auth/register-challenge' && method === 'GET') {
+      const { issueRegisterToken } = await import('../../server/lib/register-guard');
+      const token = issueRegisterToken();
+      return {
+        statusCode: token ? 200 : 503,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        body: JSON.stringify(token ? { success: true, data: { token } } : { success: false, error: 'Registration is temporarily unavailable' })
+      };
+    }
+
     // POST /api/auth/register
     if (path === '/api/auth/register' && method === 'POST') {
       let body: { email?: string; firstName?: string; lastName?: string; password?: string } = {};
@@ -1804,6 +1815,17 @@ async function handleAuthRoutes(path: string, method: string, supabase: any, eve
           statusCode: 400,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ success: false, error: 'Invalid JSON body' })
+        };
+      }
+      // Anti-bot guard runs before anything touches the database.
+      const { checkRegisterAttempt, fakeRegisterSuccess, logRegisterBlock } = await import('../../server/lib/register-guard');
+      const guard = checkRegisterAttempt(body as Record<string, unknown>);
+      if (guard) {
+        logRegisterBlock(guard.reason, body?.email, event.headers);
+        return {
+          statusCode: guard.status,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(guard.silent ? fakeRegisterSuccess(body as Record<string, unknown>) : { success: false, error: guard.error, code: guard.code })
         };
       }
       const { email, firstName, lastName, password } = body;
