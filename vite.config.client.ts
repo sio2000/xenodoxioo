@@ -14,10 +14,14 @@ export default defineConfig({
     outDir: "dist/spa",
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom'],
-          router: ['react-router-dom'],
-          ui: ['@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu', 'lucide-react']
+        // Match by package path: the object form pulled React into "ui" and made ui <-> router
+        // import each other, which crashed the app on load ("reading 'exports'").
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "vendor";
+          if (/[\\/]node_modules[\\/](react-router|react-router-dom|@remix-run[\\/]router)[\\/]/.test(id)) return "router";
+          if (/[\\/]node_modules[\\/](@radix-ui|lucide-react)[\\/]/.test(id)) return "ui";
+          return undefined;
         }
       }
     }

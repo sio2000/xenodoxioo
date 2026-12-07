@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { SHOW_ONLINE_BOOKING_ADMIN } from "@/lib/admin-visibility";
 import { normalizeUnitImageList } from "@shared/normalize-unit-images";
 import { apiUrl, imageUrl, placeholderImage } from "@/lib/api";
 import { Plus, Edit, Trash2 } from "lucide-react";
@@ -927,10 +928,11 @@ function UnitForm({ unit, propertyId, properties, onSubmit, onClose, onPropertyC
                 required
               />
             </div>
-            <div className="col-span-2 p-3 bg-primary/5 border border-primary/20 rounded-md text-sm text-muted-foreground">
+            {/* Online-checkout pricing fields: hidden, values kept (enquiry-only site). */}
+            <div className={SHOW_ONLINE_BOOKING_ADMIN ? "col-span-2 p-3 bg-primary/5 border border-primary/20 rounded-md text-sm text-muted-foreground" : "hidden"}>
               Τιμές ορίζονται αυτόματα από τον Πίνακα Τιμών Δωματίων (κατάστημα Τιμές & Περίοδος).
             </div>
-            <div>
+            <div className={SHOW_ONLINE_BOOKING_ADMIN ? undefined : "hidden"}>
               <label className="block text-sm font-medium text-foreground mb-1">
                 {t("admin.cleaningFeeLabel")}
               </label>
@@ -959,7 +961,7 @@ function UnitForm({ unit, propertyId, properties, onSubmit, onClose, onPropertyC
           </div>
             </>
           ) : (
-            <div>
+            <div className={SHOW_ONLINE_BOOKING_ADMIN ? undefined : "hidden"}>
               <label className="block text-sm font-medium text-foreground mb-1">
                 {t("admin.cleaningFeeLabel")}
               </label>

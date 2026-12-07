@@ -4,6 +4,8 @@ import { validate } from "../middleware/validation";
 import { supabase } from "../lib/db";
 import { routeParam } from "../lib/route-param";
 import { sendInquiryNotificationEmail, sendInquiryReplyEmail } from "../services/email.service";
+import { requireAdminOrProgrammer } from "../middleware/staffAuth";
+import { ONLINE_BOOKING_RETIRED } from "../lib/online-booking";
 import * as customOfferService from "../services/custom-offer.service";
 
 const router = Router();
@@ -12,12 +14,13 @@ const router = Router();
 
 const createInquirySchema = z.object({
   propertyId: z.string().uuid(),
-  guestName: z.string().min(2),
-  guestEmail: z.string().email(),
-  checkinDate: z.string(),
-  checkoutDate: z.string(),
-  guests: z.number().min(1),
-  message: z.string().min(5),
+  guestName: z.string().trim().min(2).max(200),
+  guestEmail: z.string().trim().email().max(320),
+  guestPhone: z.string().trim().max(50).optional(),
+  checkinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  checkoutDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  guests: z.number().int().min(1).max(20),
+  message: z.string().trim().min(5).max(5000),
 });
 
 const replySchema = z.object({
@@ -41,7 +44,10 @@ const guestReplySchema = z.object({
 
 router.post("/", validate(createInquirySchema), async (req, res, next) => {
   try {
-    const { propertyId, guestName, guestEmail, checkinDate, checkoutDate, guests, message } = req.body;
+    const { propertyId, guestName, guestEmail, guestPhone, checkinDate, checkoutDate, guests, message } = req.body;
+    if (checkoutDate <= checkinDate) {
+      return res.status(400).json({ success: false, error: "Check-out must be after check-in" });
+    }
 
     const { data: inquiry, error } = await supabase
       .from("inquiries")
@@ -83,9 +89,11 @@ router.post("/", validate(createInquirySchema), async (req, res, next) => {
       {
         guest_name: guestName,
         guest_email: guestEmail,
+        guest_phone: guestPhone || null,
         checkin_date: checkinDate,
         checkout_date: checkoutDate,
         guests,
+        message,
       },
       property?.name || "Property",
     ).catch((err) => console.error("[INQUIRY] Email notification failed:", err));
@@ -95,6 +103,9 @@ router.post("/", validate(createInquirySchema), async (req, res, next) => {
     next(error);
   }
 });
+
+// ── Admin routes below require a staff JWT (guest names, emails and phones) ──
+router.use("/admin", ...requireAdminOrProgrammer);
 
 // ── Guest: View Conversation (no auth, by inquiry ID + email) ──────
 
@@ -250,6 +261,10 @@ router.get("/admin/:id", async (req, res, next) => {
 // ── Admin: Create Custom Checkout Offer ─────────────────────────────
 
 router.post("/admin/:id/custom-offer", validate(customOfferSchema), async (req, res, next) => {
+  // Online booking/payment is retired: bookings are agreed by phone/email.
+  if (ONLINE_BOOKING_RETIRED) {
+    return res.status(410).json({ success: false, error: "Online booking is no longer available" });
+  }
   try {
     const inquiryId = routeParam(req.params.id);
     const { unitId, checkInDate, checkOutDate, guests, customTotalEur } = req.body;

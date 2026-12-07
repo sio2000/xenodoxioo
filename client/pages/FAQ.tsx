@@ -1,123 +1,71 @@
-import { HelpCircle, Mail, Phone, MapPin } from "lucide-react";
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Mail, MapPin, MessageSquare, Phone } from "lucide-react";
+import Layout from "@/components/Layout";
+import FaqAccordion from "@/components/FaqAccordion";
 import { CONTACT_ADDRESS_MAP_URL } from "@/lib/api";
+import { CONTACT_EMAIL, CONTACT_PHONE_DISPLAY, mailtoHref, telHref } from "@/lib/contact";
+import { useGoToEnquiry } from "@/lib/enquiry-nav";
 import { useLanguage } from "@/hooks/useLanguage";
 
 export default function FAQ() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const goToEnquiry = useGoToEnquiry();
 
-  const faqs = [
-    {
-      question: t("faq.q1.question"),
-      answer: t("faq.q1.answer")
-    },
-    {
-      question: t("faq.q2.question"),
-      answer: t("faq.q2.answer")
-    },
-    {
-      question: t("faq.q4.question"),
-      answer: t("faq.q4.answer")
-    },
-    {
-      question: t("faq.q5.question"),
-      answer: t("faq.q5.answer")
-    },
-    {
-      question: t("faq.q6.question"),
-      answer: t("faq.q6.answer")
-    },
-    {
-      question: t("faq.q7.question"),
-      answer: t("faq.q7.answer")
-    },
-    {
-      question: t("faq.q8.question"),
-      answer: t("faq.q8.answer")
-    }
-  ];
+  useEffect(() => {
+    document.title = `${t("faq.title")} · LEONIDIONHOUSES`;
+  }, [language, t]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background to-primary/5">
-      <div className="container-max section-padding">
-        {/* Header */}
-        <div className="text-center mb-12">
-          <h1 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
-            {t("faq.title")}
-          </h1>
-          <p className="text-muted-foreground text-lg max-w-3xl mx-auto">
-            {t("faq.subtitle")}
+    <Layout>
+      {/* Header band */}
+      <section className="relative isolate overflow-hidden bg-primary text-primary-foreground">
+        <img
+          src="/newbeach2.jpg"
+          alt=""
+          aria-hidden
+          className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25"
+        />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-primary via-primary/90 to-primary/60" />
+        <div className="container-max py-14 md:py-20">
+          <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-sm font-medium">
+            <MessageSquare size={16} aria-hidden /> {t("landing.faq.eyebrow")}
           </p>
+          <h1 className="text-4xl md:text-5xl font-bold tracking-tight">{t("faq.title")}</h1>
+          <p className="mt-4 max-w-2xl text-lg text-white/90">{t("landing.faq.subtitle")}</p>
         </div>
+      </section>
 
-        {/* FAQ Items */}
-        <div className="max-w-4xl mx-auto space-y-6">
-          {faqs.map((faq, index) => (
-            <div 
-              key={index} 
-              className="bg-white rounded-xl shadow-lg p-6 border border-border hover:shadow-xl transition-all duration-300"
+      <section className="container-max section-padding">
+        <div className="grid gap-10 lg:grid-cols-[1fr_22rem] lg:gap-12 items-start">
+          <FaqAccordion defaultOpen="faq.q1" />
+
+          {/* Still have questions */}
+          <aside className="lg:sticky lg:top-24 rounded-3xl border border-border bg-card p-6 shadow-lg">
+            <h2 className="text-xl font-bold text-foreground">{t("faq.contactTitle")}</h2>
+            <p className="mt-2 text-muted-foreground">{t("landing.faq.asideText")}</p>
+            <div className="mt-6 space-y-3">
+              <a href={telHref} className="btn-primary w-full gap-2 min-h-12">
+                <Phone size={18} aria-hidden /> {CONTACT_PHONE_DISPLAY}
+              </a>
+              <a href={mailtoHref(t("enquiry.mailSubject"))} className="btn-secondary w-full gap-2 min-h-12 px-3">
+                <Mail size={18} aria-hidden /> <span className="truncate">{CONTACT_EMAIL}</span>
+              </a>
+              <button type="button" onClick={goToEnquiry} className="w-full min-h-12 rounded-lg font-semibold text-primary hover:bg-primary/5 transition-colors">
+                {t("cta.requestLong")} →
+              </button>
+            </div>
+            <a
+              href={CONTACT_ADDRESS_MAP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 flex items-start gap-2 border-t border-border pt-5 text-sm text-muted-foreground hover:text-primary transition-colors"
             >
-              <div className="flex items-start gap-4">
-                <HelpCircle className="w-6 h-6 text-primary flex-shrink-0 mt-1" />
-                <div className="flex-1">
-                  <h3 className="text-lg font-semibold text-foreground mb-3">
-                    {faq.question}
-                  </h3>
-                  <p className="text-muted-foreground leading-relaxed">
-                    {faq.answer}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ))}
+              <MapPin size={18} className="mt-0.5 shrink-0" aria-hidden />
+              {t("footer.address")}
+            </a>
+          </aside>
         </div>
-
-        {/* Contact Section */}
-        <div className="mt-16 bg-white rounded-xl shadow-lg p-8 border border-border">
-          <div className="text-center">
-            <h2 className="text-2xl font-bold text-foreground mb-4">
-              {t("faq.contactTitle")}
-            </h2>
-            <p className="text-muted-foreground mb-8">
-              {t("faq.contactSubtitle")}
-            </p>
-            
-            <div className="grid md:grid-cols-3 gap-6">
-              <div className="flex items-center gap-3 text-muted-foreground">
-                <Mail size={20} />
-                <a 
-                  href={`mailto:${t("footer.email")}`}
-                  className="hover:text-primary transition-colors"
-                >
-                  {t("footer.email")}
-                </a>
-              </div>
-              
-              <div className="flex items-center gap-3 text-muted-foreground">
-                <Phone size={20} />
-                <a 
-                  href={`tel:${t("footer.phone").replace(/\s/g, "")}`}
-                  className="hover:text-primary transition-colors"
-                >
-                  {t("footer.phone")}
-                </a>
-              </div>
-              
-              <div className="flex items-start gap-3 text-muted-foreground">
-                <MapPin size={20} className="mt-1 flex-shrink-0" />
-                <a
-                  href={CONTACT_ADDRESS_MAP_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-primary transition-colors text-left"
-                >
-                  {t("footer.address")}
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+      </section>
+    </Layout>
   );
 }

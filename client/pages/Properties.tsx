@@ -7,14 +7,17 @@ import {
   getUnitDescriptionKey,
   getUnitDisplayTitleKey,
   getMaxGuestsForUnit,
-  getClosedBungalowNightlyDisplayPrice,
   getClosedBungalowSeasonMessageKey,
 } from "@/lib/room-display-order";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Users, Bed, BedDouble, Bath } from "lucide-react";
+import { Users, Bed, BedDouble, Bath, Phone } from "lucide-react";
+import EnquiryForm from "@/components/EnquiryForm";
+import { ENQUIRY_ANCHOR } from "@/lib/enquiry-nav";
+import { CONTACT_PHONE_DISPLAY, telHref } from "@/lib/contact";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
 import formatCurrency from "@/lib/currency";
+import { getFromNightlyPrice } from "@/lib/from-prices";
 
 type UnitWithProperty = {
   id: string;
@@ -49,8 +52,6 @@ export default function Properties() {
   // Apply filters
   let filtered = units;
 
-  const checkIn = searchParams.get("checkIn");
-  const checkOut = searchParams.get("checkOut");
   const guests = searchParams.get("guests");
 
   if (guests) {
@@ -120,9 +121,7 @@ export default function Properties() {
             {t("properties.title")}
           </h1>
           <p className="text-muted-foreground">
-            {filtered.length} {t("properties.available")}
-            {checkIn && checkOut && ` • ${checkIn} to ${checkOut}`}
-            {guests && ` • ${guests} guests`}
+            {t("landing.houses.subtitle")}
           </p>
         </div>
       </div>
@@ -292,12 +291,7 @@ export default function Properties() {
                             <div className="text-2xl font-bold text-primary">
                               {t("property.priceFrom")}{" "}
                               {formatCurrency(
-                                getClosedBungalowNightlyDisplayPrice(
-                                  unit.name,
-                                  unit.property?.name ?? "",
-                                  !!unit.closedForCurrentPeriod,
-                                  unit.basePrice,
-                                ),
+                                getFromNightlyPrice(unit.name, unit.property?.name ?? "", unit.basePrice) ?? unit.basePrice,
                                 language,
                               )}
                             </div>
@@ -327,9 +321,9 @@ export default function Properties() {
 
                       {/* CTA */}
                       <div className="flex items-center justify-end pt-4 border-t border-border">
-                        <button type="button" className="btn-primary">
-                          View Details
-                        </button>
+                        <span className="btn-primary">
+                          {t("landing.houses.viewAndAsk")}
+                        </span>
                       </div>
                     </div>
                   </Link>
@@ -337,6 +331,23 @@ export default function Properties() {
               </div>
             )}
       </div>
+      <section id={ENQUIRY_ANCHOR} className="scroll-mt-20 bg-primary/5 border-t border-border">
+        <div className="container-max section-padding grid lg:grid-cols-2 gap-10 items-start">
+          <div>
+            <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-4">{t("landing.list.helpTitle")}</h2>
+            <p className="text-muted-foreground text-lg mb-6">{t("landing.list.helpDesc")}</p>
+            <a href={telHref} className="btn-primary gap-2 min-h-12">
+              <Phone size={18} aria-hidden /> {CONTACT_PHONE_DISPLAY}
+            </a>
+          </div>
+          <div className="rounded-3xl bg-card border border-border p-5 sm:p-8 shadow-lg">
+            <EnquiryForm
+              houses={units.map((u) => ({ id: u.property?.id ?? u.propertyId, name: u.name }))}
+              idPrefix="list-enq"
+            />
+          </div>
+        </div>
+      </section>
     </Layout>
   );
 }

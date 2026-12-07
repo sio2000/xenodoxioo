@@ -92,7 +92,6 @@ describe("every admin route requires staff credentials", () => {
 
 describe("the admin panel sends its token, so locking the server down does not break it", () => {
   const components = [
-    "client/components/admin/UserManagement.tsx",
     "client/components/admin/BookingManagement.tsx",
     "client/components/admin/PropertyManagement.tsx",
   ];

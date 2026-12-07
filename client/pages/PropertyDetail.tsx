@@ -63,127 +63,15 @@ import {
   getUnitBedDisplay,
   getMaxGuestsForUnit,
   getUnitDisplayTitleKey,
-  getClosedBungalowNightlyDisplayPrice,
   getClosedBungalowSeasonMessageKey,
   isSmallBungalowUnit,
   isBigBungalowUnit,
   isSeasonalBungalowUnit,
 } from "@/lib/room-display-order";
 import formatCurrency from "@/lib/currency";
-import { nightsBetween } from "@/lib/stay-dates";
-import { getTieredPricePerNight } from "@/lib/price-tiers";
-import { Send, MessageSquare } from "lucide-react";
-
-// ── Inquiry Form Component ─────────────────────────────────────────
-
-function InquiryForm({ propertyId }: { propertyId: string }) {
-  const { t } = useLanguage();
-  const [form, setForm] = useState({ guestName: "", guestEmail: "", checkinDate: "", checkoutDate: "", guests: 2, message: "" });
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!propertyId) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      const res = await fetch(apiUrl("/api/inquiries"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, propertyId }),
-      });
-      if (res.ok) {
-        setSubmitted(true);
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error || t("inquiry.errorGeneric"));
-      }
-    } catch {
-      setError(t("inquiry.errorNetwork"));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  if (submitted) {
-    return (
-      <section className="mb-10">
-        <div className="rounded-2xl border border-green-200 bg-green-50 p-8 text-center">
-          <CheckCircle2 size={48} className="text-green-500 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-green-800 mb-2">{t("inquiry.successTitle")}</h3>
-          <p className="text-green-700">{t("inquiry.successDesc")}</p>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="mb-10" aria-labelledby="inquiry-heading">
-      <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-        <div className="px-6 py-5 bg-gradient-to-r from-primary/10 to-accent/10 border-b border-border">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary/20 rounded-full flex items-center justify-center">
-              <MessageSquare size={20} className="text-primary" />
-            </div>
-            <div>
-              <h2 id="inquiry-heading" className="text-xl font-bold text-foreground">
-                {t("inquiry.title")}
-              </h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("inquiry.subtitle")}
-              </p>
-            </div>
-          </div>
-        </div>
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="grid md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-semibold text-foreground mb-1">{t("inquiry.name")} *</label>
-              <input type="text" required value={form.guestName} onChange={(e) => setForm((f) => ({ ...f, guestName: e.target.value }))}
-                className="w-full px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground" />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-foreground mb-1">{t("inquiry.email")} *</label>
-              <input type="email" required value={form.guestEmail} onChange={(e) => setForm((f) => ({ ...f, guestEmail: e.target.value }))}
-                className="w-full px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground" />
-            </div>
-          </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-semibold text-foreground mb-1">{t("inquiry.checkIn")} *</label>
-              <input type="date" required value={form.checkinDate} onChange={(e) => setForm((f) => ({ ...f, checkinDate: e.target.value }))}
-                className="w-full px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground" />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-foreground mb-1">{t("inquiry.checkOut")} *</label>
-              <input type="date" required value={form.checkoutDate} onChange={(e) => setForm((f) => ({ ...f, checkoutDate: e.target.value }))}
-                className="w-full px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground" />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-foreground mb-1">{t("inquiry.guests")} *</label>
-              <input type="number" min={1} max={20} required value={form.guests} onChange={(e) => setForm((f) => ({ ...f, guests: parseInt(e.target.value) || 1 }))}
-                className="w-full px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-foreground mb-1">{t("inquiry.message")} *</label>
-            <textarea required rows={4} value={form.message} onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))}
-              className="w-full px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground resize-none"
-              placeholder={t("inquiry.messagePlaceholder")} />
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <button type="submit" disabled={submitting}
-            className="btn-primary w-full justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
-            <Send size={16} />
-            {submitting ? t("inquiry.sending") : t("inquiry.send")}
-          </button>
-        </form>
-      </div>
-    </section>
-  );
-}
+import { getFromNightlyPrice } from "@/lib/from-prices";
+import EnquiryForm from "@/components/EnquiryForm";
+import { ENQUIRY_ANCHOR } from "@/lib/enquiry-nav";
 
 type ApiUnit = {
   id: string;
@@ -410,9 +298,6 @@ export default function PropertyDetail() {
     checkOut: Date;
   } | null>(null);
   const initialGuests = parseInt(searchParams.get("guests") || "2", 10) || 2;
-  const [selectedGuests, setSelectedGuests] = useState(initialGuests);
-  const [quotePricing, setQuotePricing] = useState<{ basePrice: number; subtotal: number; cleaningFee: number; totalPrice: number } | null>(null);
-  const [quoteLoading, setQuoteLoading] = useState(false);
   const [data, setData] = useState<ApiPropertyDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -488,15 +373,6 @@ export default function PropertyDetail() {
   const effectiveMaxGuests = currentUnit
     ? (getMaxGuestsForUnit(currentUnit.name) ?? currentUnit.maxGuests ?? 10)
     : 10;
-  const [showOverGuestMessage, setShowOverGuestMessage] = useState(false);
-
-  // Clamp selectedGuests when switching units or when over limit
-  useEffect(() => {
-    if (selectedGuests > effectiveMaxGuests) {
-      setSelectedGuests(effectiveMaxGuests);
-      setShowOverGuestMessage(true);
-    }
-  }, [effectiveMaxGuests, selectedGuests]);
   const rawImages =
     currentUnit?.images?.length
       ? currentUnit.images
@@ -508,119 +384,6 @@ export default function PropertyDetail() {
         ? [data.main_image]
         : [];
 
-  // Fetch quote when unit + guests change (and optionally dates)
-  useEffect(() => {
-    if (!currentUnit?.id) {
-      setQuotePricing(null);
-      return;
-    }
-    const formatDate = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    let checkIn: Date;
-    let checkOut: Date;
-    if (selectedDates) {
-      checkIn = selectedDates.checkIn;
-      checkOut = selectedDates.checkOut;
-    } else {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      checkIn = new Date(today);
-      checkIn.setDate(checkIn.getDate() + 7);
-      checkOut = new Date(checkIn);
-      checkOut.setDate(checkOut.getDate() + 7);
-    }
-    let cancelled = false;
-    setQuoteLoading(true);
-    setQuotePricing(null);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
-    fetch(apiUrl("/api/bookings/quote"), {
-      signal: controller.signal,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        unitId: currentUnit.id,
-        checkInDate: formatDate(checkIn),
-        checkOutDate: formatDate(checkOut),
-        guests: selectedGuests,
-      }),
-    })
-      .then((r) => {
-        if (cancelled) return null;
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((json) => {
-        if (cancelled) return;
-        if (!json) {
-          const fb = getTieredPricePerNight(currentUnit!.name, checkIn, selectedGuests);
-          if (fb != null) {
-            const nights = nightsBetween(checkIn, checkOut);
-            const cleaningFee = currentUnit!.cleaningFee ?? 0;
-            setQuotePricing({
-              basePrice: fb,
-              subtotal: fb * nights,
-              cleaningFee,
-              totalPrice: fb * nights + cleaningFee,
-            });
-          } else {
-            setQuotePricing(null);
-          }
-          return;
-        }
-        const payload = json.data ?? json;
-        if (payload?.pricing) {
-          const p = payload.pricing;
-          setQuotePricing({
-            basePrice: p.basePrice ?? 0,
-            subtotal: p.subtotal ?? 0,
-            cleaningFee: p.cleaningFee ?? 0,
-            totalPrice: p.totalPrice ?? p.finalTotal ?? 0,
-          });
-        } else {
-          const fb = getTieredPricePerNight(currentUnit!.name, checkIn, selectedGuests);
-          if (fb != null) {
-            const nights = nightsBetween(checkIn, checkOut);
-            const cleaningFee = currentUnit!.cleaningFee ?? 0;
-            setQuotePricing({
-              basePrice: fb,
-              subtotal: fb * nights,
-              cleaningFee,
-              totalPrice: fb * nights + cleaningFee,
-            });
-          } else {
-            setQuotePricing(null);
-          }
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          const fb = getTieredPricePerNight(currentUnit!.name, checkIn, selectedGuests);
-          if (fb != null) {
-            const nights = nightsBetween(checkIn, checkOut);
-            const cleaningFee = currentUnit!.cleaningFee ?? 0;
-            setQuotePricing({
-              basePrice: fb,
-              subtotal: fb * nights,
-              cleaningFee,
-              totalPrice: fb * nights + cleaningFee,
-            });
-          } else {
-            setQuotePricing(null);
-          }
-        }
-      })
-      .finally(() => {
-        clearTimeout(timeoutId);
-        if (!cancelled) setQuoteLoading(false);
-      });
-    return () => {
-      cancelled = true;
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, [currentUnit?.id, currentUnit?.name, currentUnit?.cleaningFee, selectedDates, selectedGuests]);
-
   // Scroll selected thumbnail into view when changing image
   useEffect(() => {
     const el = thumbScrollRef.current;
@@ -630,44 +393,19 @@ export default function PropertyDetail() {
   }, [selectedImage, images.length]);
 
   const isUnitClosed = !!currentUnit?.closedForCurrentPeriod;
-  const bungalowClosedListPrice =
-    !!currentUnit &&
-    !!data &&
-    getClosedBungalowSeasonMessageKey(currentUnit.name, data.name, isUnitClosed) != null;
-  const nightlyRegular = quotePricing?.basePrice ?? currentUnit?.basePrice ?? 0;
-  const nightlyDisplayPrice =
-    currentUnit && data
-      ? getClosedBungalowNightlyDisplayPrice(
-          currentUnit.name,
-          data.name,
-          isUnitClosed,
-          nightlyRegular,
-        )
-      : nightlyRegular;
+  const fromPrice = currentUnit && data
+    ? getFromNightlyPrice(currentUnit.name, data.name, currentUnit.basePrice ?? null)
+    : null;
   const seasonalBungalowOffSeasonNotice =
     !!isUnitClosed &&
     !!data &&
     !!currentUnit &&
     isSeasonalBungalowUnit(currentUnit.name, data.name);
-  const hardClosedNoBooking =
+  const hardClosedNotice =
     !!isUnitClosed && !!currentUnit && !!data && !seasonalBungalowOffSeasonNotice;
-  /** Server-backed quote: valid range, availability, and pricing (bungalows have no client price fallback). */
-  const canBook =
-    !!(data && currentUnit && selectedDates) && !quoteLoading && quotePricing != null;
-  const formatDateForApi = (d: Date) =>
+  const toDateKey = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-  const handleBooking = () => {
-    if (!canBook) return;
-    const params = new URLSearchParams({
-      unit: currentUnit!.id,
-      property: data!.id,
-      checkIn: formatDateForApi(selectedDates!.checkIn),
-      checkOut: formatDateForApi(selectedDates!.checkOut),
-    });
-    params.set("guests", String(selectedGuests));
-    window.location.href = `/checkout?${params.toString()}`;
-  };
   return (
     <Layout>
       {/* Image Gallery */}
@@ -1420,193 +1158,92 @@ export default function PropertyDetail() {
                   );
                 })()}
 
-                {/* Inquiry Form */}
-                <InquiryForm propertyId={data?.id || ""} />
               </>
             )}
           </div>
 
-          {/* Right Column - Booking Widget */}
+          {/* Right Column - Enquiry panel (no online booking: guests ask, owners reply) */}
           <div className="lg:col-span-1">
-            <div className="sticky top-20 bg-card border border-border rounded-lg p-6 shadow-lg">
+            <div
+              id={ENQUIRY_ANCHOR}
+              className="scroll-mt-20 bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-lg"
+            >
               {loading || !data || !currentUnit ? (
-                <p className="text-muted-foreground">{t("checkout.loadingPricing")}</p>
+                <p className="text-muted-foreground">{t("common.loading")}</p>
               ) : (
                 <>
-                  <div className="mb-6">
-                    <div className="flex items-baseline gap-2 mb-1">
-                      <span className="text-muted-foreground text-lg">
-                        {t("property.priceFrom")}{" "}
-                      </span>
-                      <span className="text-3xl font-bold text-primary">
-                        {quoteLoading && !bungalowClosedListPrice
-                          ? "..."
-                          : formatCurrency(nightlyDisplayPrice, language)}
-                      </span>
-                      <span className="text-muted-foreground">{t("common.perNight")}</span>
-                    </div>
-                    <p className="text-sm text-muted-foreground">
-                      {t("checkout.taxes")}
-                    </p>
+                  <div className="mb-5">
+                    {fromPrice != null && (
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="text-muted-foreground">{t("property.priceFrom")}</span>
+                        <span className="text-3xl font-bold text-primary">{formatCurrency(fromPrice, language)}</span>
+                        <span className="text-muted-foreground">{t("common.perNight")}</span>
+                      </div>
+                    )}
+                    <p className="text-sm text-muted-foreground mt-1">{t("landing.detail.priceNote")}</p>
                   </div>
 
-                  <div className="mb-4">
-                    <label className="block text-sm font-medium text-foreground mb-2">{t("common.guests")}</label>
-                    <select
-                      value={selectedGuests}
-                      onChange={(e) => {
-                        setSelectedGuests(Number(e.target.value));
-                        setShowOverGuestMessage(false);
-                      }}
-                      className="w-full px-3 py-2 border border-border rounded-lg bg-background text-foreground"
-                    >
-                      {Array.from({ length: Math.min(effectiveMaxGuests, 20) }, (_, i) => i + 1).map((n) => (
-                        <option key={n} value={n}>{n}</option>
-                      ))}
-                    </select>
-                    {showOverGuestMessage && (
-                      <p className="mt-2 text-sm text-amber-600 dark:text-amber-500">
-                        {t("property.guestsOverLimit").replace("{n}", String(effectiveMaxGuests))}
-                      </p>
-                    )}
-                  </div>
-
-                  <AvailabilityCalendar
-                    unitId={currentUnit.id}
-                    propertyName={data.name}
-                    unitName={currentUnit.name}
-                    onSelectDates={(checkIn, checkOut) =>
-                      setSelectedDates({ checkIn, checkOut })
-                    }
-                    onInvalidSelection={() => setSelectedDates(null)}
-                  />
-
-                  <div className="mt-6 p-4 bg-muted/50 rounded-lg space-y-2 text-sm mb-6">
-                    {selectedDates && (
-                      <>
-                        <div className="flex justify-between text-foreground">
-                          <span>
-                            {nightsBetween(selectedDates.checkIn, selectedDates.checkOut)}{" "}
-                            {t("common.nights")} ×{" "}
-                            {quoteLoading && !bungalowClosedListPrice
-                              ? "..."
-                              : formatCurrency(nightlyDisplayPrice, language)}
-                          </span>
-                          <span>
-                            {quoteLoading && !bungalowClosedListPrice
-                              ? "..."
-                              : formatCurrency(
-                                  (() => {
-                                    const nights = nightsBetween(selectedDates.checkIn, selectedDates.checkOut);
-                                    if (!bungalowClosedListPrice && quotePricing?.subtotal != null) {
-                                      return quotePricing.subtotal;
-                                    }
-                                    return nights * nightlyDisplayPrice;
-                                  })(),
-                                  language,
-                                )}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-foreground">
-                          <span>{t("checkout.cleaningFee")}</span>
-                          <span>
-                            {quoteLoading && !bungalowClosedListPrice
-                              ? "..."
-                              : formatCurrency(
-                                  quotePricing?.cleaningFee ?? currentUnit.cleaningFee,
-                                  language,
-                                )}
-                          </span>
-                        </div>
-                        <div className="border-t border-border pt-2 flex justify-between font-bold text-foreground">
-                          <span>{t("property.totalPrice")}</span>
-                          <span>
-                            {quoteLoading && !bungalowClosedListPrice
-                              ? "..."
-                              : formatCurrency(
-                                  (() => {
-                                    const nights = nightsBetween(selectedDates.checkIn, selectedDates.checkOut);
-                                    if (!bungalowClosedListPrice && quotePricing?.totalPrice != null) {
-                                      return quotePricing.totalPrice;
-                                    }
-                                    return nights * nightlyDisplayPrice + currentUnit.cleaningFee;
-                                  })(),
-                                  language,
-                                )}
-                          </span>
-                        </div>
-                      </>
-                    )}
-                    {!selectedDates && (
-                      <p className="text-muted-foreground text-sm">{t("property.booking.selectDates")}</p>
-                    )}
-                  </div>
-
-                  {/* Seasonal bungalow: info only during off-season; booking still allowed for June–Sept dates. */}
-                  {seasonalBungalowOffSeasonNotice && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 mb-3">
+                  {(seasonalBungalowOffSeasonNotice || hardClosedNotice) && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 mb-5">
                       <p className="font-semibold text-amber-800">{t("property.roomClosed")}</p>
                       {(() => {
-                        const seasonKey = getClosedBungalowSeasonMessageKey(
-                          currentUnit!.name,
-                          data!.name,
-                          true,
-                        );
-                        return seasonKey ? (
-                          <p className="text-sm text-amber-700 mt-1">{t(seasonKey)}</p>
-                        ) : null;
+                        const seasonKey = getClosedBungalowSeasonMessageKey(currentUnit.name, data.name, true);
+                        if (seasonKey) return <p className="text-sm text-amber-700 mt-1">{t(seasonKey)}</p>;
+                        if (currentUnit.reopenDate) {
+                          return (
+                            <p className="text-sm text-amber-700 mt-1">
+                              {t("property.roomReopensOn").replace(
+                                "{date}",
+                                new Date(currentUnit.reopenDate).toLocaleDateString(undefined, {
+                                  day: "numeric",
+                                  month: "long",
+                                  year: "numeric",
+                                }),
+                              )}
+                            </p>
+                          );
+                        }
+                        return null;
                       })()}
                     </div>
                   )}
 
-                  {hardClosedNoBooking ? (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 mb-3">
-                      <p className="font-semibold text-amber-800">{t("property.roomClosed")}</p>
-                      {currentUnit?.reopenDate ? (
-                        <p className="text-sm text-amber-700 mt-1">
-                          {t("property.roomReopensOn").replace(
-                            "{date}",
-                            new Date(currentUnit.reopenDate).toLocaleDateString(undefined, {
-                              day: "numeric",
-                              month: "long",
-                              year: "numeric",
-                            }),
-                          )}
-                        </p>
-                      ) : null}
-                      <button
-                        type="button"
-                        disabled
-                        className="btn-primary w-full justify-center mt-3 opacity-50 cursor-not-allowed"
-                      >
-                        {t("nav.bookNow")}
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleBooking}
-                      disabled={!canBook}
-                      className="btn-primary w-full justify-center mb-3"
-                    >
-                      {t("nav.bookNow")}
-                    </button>
-                  )}
+                  <h2 className="text-lg font-bold text-foreground mb-1">{t("landing.detail.calendarTitle")}</h2>
+                  <p className="text-sm text-muted-foreground mb-3">{t("landing.detail.calendarHelp")}</p>
+                  <AvailabilityCalendar
+                    unitId={currentUnit.id}
+                    propertyName={data.name}
+                    unitName={currentUnit.name}
+                    onSelectDates={(checkIn, checkOut) => setSelectedDates({ checkIn, checkOut })}
+                    onInvalidSelection={() => setSelectedDates(null)}
+                  />
+
+                  <div className="mt-6 pt-6 border-t border-border">
+                    <h2 className="text-lg font-bold text-foreground mb-4">
+                      {t("landing.detail.formTitle").replace("{house}", (() => {
+                        const tk = getUnitDisplayTitleKey(currentUnit.name);
+                        return tk ? t(tk) : currentUnit.name;
+                      })())}
+                    </h2>
+                    <EnquiryForm
+                      lockHouse
+                      houses={[{ id: data.id, name: currentUnit.name }]}
+                      propertyId={data.id}
+                      checkIn={selectedDates ? toDateKey(selectedDates.checkIn) : ""}
+                      checkOut={selectedDates ? toDateKey(selectedDates.checkOut) : ""}
+                      guests={Math.min(initialGuests, effectiveMaxGuests)}
+                      maxGuests={effectiveMaxGuests}
+                      idPrefix="house-enq"
+                    />
+                  </div>
                 </>
               )}
-
-              {/* Trust Badges */}
-              <div className="space-y-3 text-xs text-muted-foreground">
-                <p>✓ {t("property.freeCancel")}</p>
-                <p>✓ {t("property.securePayment")}</p>
-                <p>✓ {t("property.cleaningIncluded")}</p>
-              </div>
             </div>
 
             {/* More Properties */}
             <div className="mt-8">
               <h3 className="font-bold text-foreground mb-4">
-                Other properties
+                {t("landing.otherHouses")}
               </h3>
               <Link
                 to="/properties"

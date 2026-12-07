@@ -36,6 +36,8 @@ interface EmailOptions {
     | "BOOKING_CANCELLED_UNPAID_BALANCE";
   userId?: string;
   bookingId?: string;
+  /** Defaults to FROM_EMAIL; enquiry alerts use the guest's address so the owner can just hit Reply. */
+  replyTo?: string;
 }
 
 /**
@@ -43,7 +45,7 @@ interface EmailOptions {
  */
 async function sendEmail(options: EmailOptions) {
   try {
-    const { to, subject, html, type, userId, bookingId } = options;
+    const { to, subject, html, type, userId, bookingId, replyTo } = options;
 
     // Log email in database first
     const { data: emailLog } = await supabase
@@ -67,7 +69,7 @@ async function sendEmail(options: EmailOptions) {
       const { data, error } = await resend.emails.send({
         from,
         to: [to],
-        replyTo: FROM_EMAIL,
+        replyTo: replyTo || FROM_EMAIL,
         subject,
         html,
       });
@@ -488,33 +490,51 @@ export async function sendReviewRequestEmail(
  */
 export async function sendInquiryNotificationEmail(
   adminEmail: string,
-  inquiry: { guest_name: string; guest_email: string; checkin_date: string; checkout_date: string; guests: number },
+  inquiry: {
+    guest_name: string;
+    guest_email: string;
+    guest_phone?: string | null;
+    checkin_date: string;
+    checkout_date: string;
+    guests: number;
+    message?: string | null;
+  },
   propertyName: string,
 ) {
-  const dashboardUrl = `${getFrontendUrl()}/admin/inquiries`;
+  const dashboardUrl = `${getFrontendUrl()}/admin#admin-section-inquiries`;
+  const esc = (v: unknown) => escapeHtmlText(String(v ?? ""));
+  const fmt = (d: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ""));
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : esc(d);
+  };
+  const phone = (inquiry.guest_phone || "").trim();
+  const telDigits = phone.replace(/[^\d+]/g, "");
 
   const html = `
-    <h1>New Enquiry Received</h1>
-    <p>A new enquiry has been submitted for <strong>${propertyName}</strong>.</p>
-    <h2>Guest Details</h2>
-    <ul>
-      <li><strong>Name:</strong> ${inquiry.guest_name}</li>
-      <li><strong>Email:</strong> ${inquiry.guest_email}</li>
-      <li><strong>Check-in:</strong> ${new Date(inquiry.checkin_date).toLocaleDateString()}</li>
-      <li><strong>Check-out:</strong> ${new Date(inquiry.checkout_date).toLocaleDateString()}</li>
-      <li><strong>Guests:</strong> ${inquiry.guests}</li>
-    </ul>
-    <a href="${dashboardUrl}" style="background-color: #0677A1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">View Enquiries</a>
-    <p>Best regards,<br/>LEONIDIONHOUSES</p>
+    <h1 style="margin:0 0 8px">Νέο αίτημα διαθεσιμότητας</h1>
+    <p style="margin:0 0 16px">Για το <strong>${esc(propertyName)}</strong></p>
+    <table cellpadding="6" style="border-collapse:collapse;font-size:15px">
+      <tr><td><strong>Όνομα</strong></td><td>${esc(inquiry.guest_name)}</td></tr>
+      <tr><td><strong>Email</strong></td><td><a href="mailto:${esc(inquiry.guest_email)}">${esc(inquiry.guest_email)}</a></td></tr>
+      ${phone ? `<tr><td><strong>Τηλέφωνο</strong></td><td><a href="tel:${esc(telDigits)}">${esc(phone)}</a></td></tr>` : ""}
+      <tr><td><strong>Άφιξη</strong></td><td>${fmt(inquiry.checkin_date)}</td></tr>
+      <tr><td><strong>Αναχώρηση</strong></td><td>${fmt(inquiry.checkout_date)}</td></tr>
+      <tr><td><strong>Άτομα</strong></td><td>${esc(inquiry.guests)}</td></tr>
+    </table>
+    ${inquiry.message ? `<h3 style="margin:20px 0 6px">Μήνυμα</h3><div style="background:#f5f5f5;padding:12px;border-radius:6px;white-space:pre-wrap">${esc(inquiry.message)}</div>` : ""}
+    <p style="margin:20px 0">Απαντήστε σε αυτό το email για να γράψετε απευθείας στον επισκέπτη${phone ? " ή καλέστε τον" : ""}.</p>
+    <a href="${dashboardUrl}" style="background-color: #0677A1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Άνοιγμα στο admin</a>
+    <p>LEONIDIONHOUSES</p>
   `;
 
-  const subject = `New enquiry from ${inquiry.guest_name} - ${propertyName}`;
+  const subject = `Νέο αίτημα: ${inquiry.guest_name} - ${propertyName}`;
 
   const primary = await sendEmail({
     to: adminEmail,
     subject,
     html,
     type: "INQUIRY_NEW",
+    replyTo: inquiry.guest_email,
   });
 
   // Also notify the owner mailboxes (Yahoo). Env override: ENQUIRY_NOTIFY_EMAILS="a@x.com,b@y.com".
@@ -527,7 +547,7 @@ export async function sendInquiryNotificationEmail(
 
   for (const to of extraRecipients) {
     try {
-      await sendEmail({ to, subject, html, type: "INQUIRY_NEW" });
+      await sendEmail({ to, subject, html, type: "INQUIRY_NEW", replyTo: inquiry.guest_email });
     } catch (err) {
       console.error("[INQUIRY] Extra notification failed for", to, err);
     }

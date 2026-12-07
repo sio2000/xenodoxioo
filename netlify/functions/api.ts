@@ -1,6 +1,7 @@
 import './silence-logs';
 import { randomBytes } from 'crypto';
 import { normalizeUnitImageList } from '../../shared/normalize-unit-images';
+import { isRetiredBookingRequest, RETIRED_RESPONSE } from '../../server/lib/online-booking';
 
 function requireJWTSecret(): string {
   if (!process.env.JWT_SECRET) {
@@ -48,6 +49,15 @@ export const handler = async (event: any, context: any) => {
     const method = event.httpMethod || 'GET';
     
     console.log(`📝 [${requestId}] ${method} ${path}`);
+
+    // Online booking retired: booking/payment/charge/sign-up endpoints answer 410.
+    if (isRetiredBookingRequest(method, path)) {
+      return {
+        statusCode: 410,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(RETIRED_RESPONSE),
+      };
+    }
 
     // Check environment variables
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -2110,9 +2120,15 @@ async function handleAuthRoutes(path: string, method: string, supabase: any, eve
 // Inquiries routes handler (guest create/get/reply, admin list/detail/reply)
 async function handleInquiriesRoutes(path: string, method: string, supabase: any, event: any, requestId: string): Promise<any> {
   try {
+    // Admin enquiry routes expose guest names, emails and phones: staff JWT required.
+    if (path.startsWith('/api/inquiries/admin/') || path === '/api/inquiries/admin') {
+      const denied = await requireStaffAuthNetlify(event);
+      if (denied) return denied;
+    }
+
     // POST /api/inquiries - guest create inquiry (no auth)
     if (path === '/api/inquiries' && method === 'POST') {
-      let body: { propertyId?: string; guestName?: string; guestEmail?: string; checkinDate?: string; checkoutDate?: string; guests?: number; message?: string } = {};
+      let body: { propertyId?: string; guestName?: string; guestEmail?: string; guestPhone?: string; checkinDate?: string; checkoutDate?: string; guests?: number; message?: string } = {};
       try {
         body = typeof event.body === 'string' ? JSON.parse(event.body || '{}') : event.body || {};
       } catch {
@@ -2122,8 +2138,26 @@ async function handleInquiriesRoutes(path: string, method: string, supabase: any
           body: JSON.stringify({ success: false, error: 'Invalid JSON' })
         };
       }
-      const { propertyId, guestName, guestEmail, checkinDate, checkoutDate, guests, message } = body;
-      if (!propertyId || !guestName || !guestEmail || !checkinDate || !checkoutDate || !guests || !message || message.length < 5) {
+      const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+      const propertyId = str(body.propertyId, 64);
+      const guestName = str(body.guestName, 200);
+      const guestEmail = str(body.guestEmail, 320);
+      const guestPhone = str(body.guestPhone, 50);
+      const checkinDate = str(body.checkinDate, 10);
+      const checkoutDate = str(body.checkoutDate, 10);
+      const message = str(body.message, 5000);
+      const guests = Number(body.guests);
+      const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+      const valid =
+        /^[0-9a-f-]{36}$/i.test(propertyId) &&
+        guestName.length >= 2 &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(guestEmail) &&
+        isDate(checkinDate) &&
+        isDate(checkoutDate) &&
+        checkoutDate > checkinDate &&
+        Number.isInteger(guests) && guests >= 1 && guests <= 20 &&
+        message.length >= 5;
+      if (!valid) {
         return {
           statusCode: 400,
           headers: { 'Content-Type': 'application/json' },
@@ -2158,41 +2192,24 @@ async function handleInquiriesRoutes(path: string, method: string, supabase: any
       await supabase.from('inquiries').update({ last_guest_message_at: new Date().toISOString() }).eq('id', inquiry.id);
       const adminEmail = process.env.ADMIN_EMAIL || 'info@leonidionhouses.com';
       const { data: property } = await supabase.from('properties').select('name').eq('id', propertyId).single();
-      const propertyName = property?.name || 'Property';
-      const apiKey = process.env.RESEND_API_KEY;
-      if (apiKey) {
-        const Resend = (await import('resend')).Resend;
-        const resend = new Resend(apiKey);
-        const fromEmail = process.env.FROM_EMAIL || 'info@leonidionhouses.com';
-        const from = `${process.env.FROM_NAME || 'LEONIDIONHOUSES'} <${fromEmail}>`;
-        const dashboardUrl = `${process.env.FRONTEND_URL || 'https://www.leonidionhouses.com'}/admin/inquiries`;
-        const html = `
-          <h1>New Enquiry Received</h1>
-          <p>A new enquiry has been submitted for <strong>${propertyName}</strong>.</p>
-          <h2>Guest Details</h2>
-          <ul>
-            <li><strong>Name:</strong> ${guestName}</li>
-            <li><strong>Email:</strong> ${guestEmail}</li>
-            <li><strong>Check-in:</strong> ${new Date(checkinDate).toLocaleDateString()}</li>
-            <li><strong>Check-out:</strong> ${new Date(checkoutDate).toLocaleDateString()}</li>
-            <li><strong>Guests:</strong> ${guests}</li>
-          </ul>
-          <a href="${dashboardUrl}" style="background-color: #0677A1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">View Enquiries</a>
-          <p>Best regards,<br/>LEONIDIONHOUSES</p>
-        `;
-        const subject = `New enquiry from ${guestName} - ${propertyName}`;
-        // Notify admin + owner Yahoo mailboxes. Override via ENQUIRY_NOTIFY_EMAILS="a@x.com,b@y.com".
-        const extraNotify = process.env.ENQUIRY_NOTIFY_EMAILS
-          ? process.env.ENQUIRY_NOTIFY_EMAILS.split(',').map((s) => s.trim()).filter(Boolean)
-          : ['ggmericas@yahoo.com', 'leonidionhouses@yahoo.com'];
-        const recipients = Array.from(
-          new Set([adminEmail, ...extraNotify].map((e) => e.toLowerCase()))
+      try {
+        // Same alert as the Express route: admin + owner Yahoo mailboxes, Reply-To = guest.
+        const { sendInquiryNotificationEmail } = await import('../../server/services/email.service');
+        await sendInquiryNotificationEmail(
+          adminEmail,
+          {
+            guest_name: guestName,
+            guest_email: guestEmail,
+            guest_phone: guestPhone || null,
+            checkin_date: checkinDate,
+            checkout_date: checkoutDate,
+            guests,
+            message,
+          },
+          property?.name || 'Property',
         );
-        for (const to of recipients) {
-          await resend.emails
-            .send({ from, to: [to], replyTo: fromEmail, subject, html })
-            .catch((err: any) => console.error('[INQUIRY] Email failed for', to, ':', err));
-        }
+      } catch (err: any) {
+        console.error('[INQUIRY] Email notification failed:', err?.message || err);
       }
       return {
         statusCode: 201,

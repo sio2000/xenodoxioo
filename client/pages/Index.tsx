@@ -1,636 +1,489 @@
 import Layout from "@/components/Layout";
-import { apiUrl, imageUrl } from "@/lib/api";
+import EnquiryForm, { type EnquiryHouse } from "@/components/EnquiryForm";
+import PrivateBeachesSection from "@/components/PrivateBeaches";
+import { apiUrl, imageUrl, placeholderImage } from "@/lib/api";
 import {
   sortByRoomOrder,
   getUnitDisplayTitleKey,
-  getClosedBungalowNightlyDisplayPrice,
+  getMaxGuestsForUnit,
 } from "@/lib/room-display-order";
+import { getFromNightlyPrice } from "@/lib/from-prices";
+import { CONTACT_EMAIL, CONTACT_PHONE_DISPLAY, mailtoHref, telHref } from "@/lib/contact";
+import { ENQUIRY_ANCHOR, useGoToEnquiry } from "@/lib/enquiry-nav";
 import { Link } from "react-router-dom";
 import {
-  Calendar,
-  Users,
-  MapPin,
-  Search,
-  Utensils,
-  Waves,
-  Compass,
   ArrowRight,
+  BadgeEuro,
+  BedDouble,
+  CalendarCheck,
+  Clock,
+  Handshake,
+  HeartHandshake,
+  Mail,
+  MapPin,
   MessageSquare,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  X,
+  Phone,
+  ShieldCheck,
+  Star,
+  Users,
+  Waves,
 } from "lucide-react";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
 import formatCurrency from "@/lib/currency";
+import FaqAccordion, { FAQ_KEYS } from "@/components/FaqAccordion";
+import { CONTACT_ADDRESS_MAP_URL } from "@/lib/api";
 
-type PropertySummary = {
-  id: string;
+// Google Maps embed (no API key) with a pin on the houses.
+const MAP_EMBED_URL = "https://maps.google.com/maps?q=37.2269167,22.88575&z=14&hl=el&output=embed";
+
+type HouseCard = {
+  propertyId: string;
+  propertyName: string;
   name: string;
-  description: string;
-  location: string;
-  city: string;
-  country: string;
-  mainImage: string;
-  unitsCount: number;
-  startingFrom: number | null;
+  image: string;
+  bedrooms: number;
+  maxGuests: number;
+  fromPrice: number | null;
 };
-
-type FeaturedPropertyCard = PropertySummary & {
-  _unitId?: string;
-  closedForCurrentPeriod?: boolean;
-  /** Property (parent) name — with unit `name`, identifies Big/Small Bungalow closed pricing. */
-  parentPropertyName?: string;
-};
-
-function getFeaturedCardDisplayPrice(card: FeaturedPropertyCard): number | null {
-  if (card.startingFrom == null) return null;
-  return getClosedBungalowNightlyDisplayPrice(
-    card.name,
-    card.parentPropertyName ?? "",
-    !!card.closedForCurrentPeriod,
-    card.startingFrom,
-  );
-}
-
-function BeachLightbox({ images, initialIndex, onClose }: { images: string[]; initialIndex: number; onClose: () => void }) {
-  const [currentIndex, setCurrentIndex] = useState(initialIndex);
-
-  const goNext = useCallback(() => {
-    setCurrentIndex((i) => (i + 1) % images.length);
-  }, [images.length]);
-
-  const goPrev = useCallback(() => {
-    setCurrentIndex((i) => (i - 1 + images.length) % images.length);
-  }, [images.length]);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") goNext();
-      if (e.key === "ArrowLeft") goPrev();
-    };
-    window.addEventListener("keydown", handleKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", handleKey);
-      document.body.style.overflow = "";
-    };
-  }, [onClose, goNext, goPrev]);
-
-  return (
-    <div className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center" onClick={onClose}>
-      <button
-        onClick={onClose}
-        className="absolute top-4 right-4 z-10 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-      >
-        <X size={24} />
-      </button>
-      <button
-        onClick={(e) => { e.stopPropagation(); goPrev(); }}
-        className="absolute left-2 sm:left-6 z-10 p-2 sm:p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-      >
-        <ChevronLeft size={28} />
-      </button>
-      <button
-        onClick={(e) => { e.stopPropagation(); goNext(); }}
-        className="absolute right-2 sm:right-6 z-10 p-2 sm:p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-      >
-        <ChevronRight size={28} />
-      </button>
-      <img
-        src={images[currentIndex]}
-        alt=""
-        className="max-h-[90vh] max-w-[95vw] object-contain rounded-lg select-none"
-        onClick={(e) => e.stopPropagation()}
-        draggable={false}
-      />
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2">
-        {images.map((_, i) => (
-          <button
-            key={i}
-            onClick={(e) => { e.stopPropagation(); setCurrentIndex(i); }}
-            className={`w-2.5 h-2.5 rounded-full transition-colors ${i === currentIndex ? "bg-white" : "bg-white/40"}`}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function PrivateBeachesSection() {
-  const { t } = useLanguage();
-  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
-
-  const bigBeachImages = ["/newbeach.jpg", "/newbeach2.jpg", "/newbeach3.jpg", "/bigbeach3.jpg", "/bigbeach4.jpg"];
-  const smallBeachImages = ["/smallbeach1.jpg", "/smallbeach2.jpg", "/smallbeach3.jpg", "/smallbeach4.jpg"];
-
-  const openLightbox = (images: string[], index: number) => {
-    setLightbox({ images, index });
-  };
-
-  return (
-    <>
-      <section className="section-padding bg-background">
-        <div className="container-max">
-          <div className="text-center mb-12">
-            <span className="inline-block px-4 py-1.5 bg-primary/10 text-primary rounded-full text-sm font-medium mb-4">
-              {t("home.beaches.badge")}
-            </span>
-            <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-4">
-              {t("home.beaches.title")}
-            </h2>
-            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-              {t("home.beaches.subtitle")}
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-8 lg:gap-12">
-            {/* Big Beach */}
-            <div className="group">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                  <Waves size={20} className="text-primary" />
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-foreground">{t("home.beaches.bigBeach.title")}</h3>
-                  <p className="text-sm text-muted-foreground">{t("home.beaches.bigBeach.subtitle")}</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {bigBeachImages.map((img, i) => (
-                  <div
-                    key={i}
-                    className={`relative overflow-hidden rounded-xl cursor-pointer group/img ${i === 0 ? "col-span-2 aspect-[16/9]" : "aspect-[4/3]"}`}
-                    onClick={() => openLightbox(bigBeachImages, i)}
-                  >
-                    <img
-                      src={img}
-                      alt={`${t("home.beaches.bigBeach.title")} ${i + 1}`}
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover/img:scale-110"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/20 transition-colors duration-300 flex items-center justify-center">
-                      <Search size={24} className="text-white opacity-0 group-hover/img:opacity-100 transition-opacity duration-300" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Small Beach */}
-            <div className="group">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                  <Compass size={20} className="text-primary" />
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-foreground">{t("home.beaches.smallBeach.title")}</h3>
-                  <p className="text-sm text-muted-foreground">{t("home.beaches.smallBeach.subtitle")}</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {smallBeachImages.map((img, i) => (
-                  <div
-                    key={i}
-                    className={`relative overflow-hidden rounded-xl cursor-pointer group/img ${i === 0 ? "col-span-2 aspect-[16/9]" : "aspect-[4/3]"}`}
-                    onClick={() => openLightbox(smallBeachImages, i)}
-                  >
-                    <img
-                      src={img}
-                      alt={`${t("home.beaches.smallBeach.title")} ${i + 1}`}
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover/img:scale-110"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/20 transition-colors duration-300 flex items-center justify-center">
-                      <Search size={24} className="text-white opacity-0 group-hover/img:opacity-100 transition-opacity duration-300" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {lightbox && (
-        <BeachLightbox
-          images={lightbox.images}
-          initialIndex={lightbox.index}
-          onClose={() => setLightbox(null)}
-        />
-      )}
-    </>
-  );
-}
 
 export default function Index() {
-  const [checkIn, setCheckIn] = useState("");
-  const [checkOut, setCheckOut] = useState("");
-  const [guests, setGuests] = useState("2");
-  const [featuredProperties, setFeaturedProperties] = useState<FeaturedPropertyCard[]>([]);
-  const [propertiesLoading, setPropertiesLoading] = useState(true);
-  const [propertiesError, setPropertiesError] = useState<string | null>(null);
   const { language, t } = useLanguage();
-
-  const amenities = [
-    {
-      icon: Utensils,
-      label: t("amenities.fullKitchen"),
-      description: t("amenities.fullKitchenDesc"),
-    },
-    {
-      icon: Waves,
-      label: t("amenities.beachAccess"),
-      description: t("amenities.beachAccessDesc"),
-    },
-    {
-      icon: MapPin,
-      label: t("amenities.primeLocation"),
-      description: t("amenities.primeLocationDesc"),
-    },
-  ];
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    // Navigate to properties with filters
-    const params = new URLSearchParams();
-    if (checkIn) params.set("checkIn", checkIn);
-    if (checkOut) params.set("checkOut", checkOut);
-    if (guests) params.set("guests", guests);
-    window.location.href = `/properties?${params.toString()}`;
-  };
+  const goToEnquiry = useGoToEnquiry();
+  const [houses, setHouses] = useState<HouseCard[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [selectedHouseId, setSelectedHouseId] = useState("");
 
   useEffect(() => {
-    const loadProperties = async () => {
+    let cancelled = false;
+    (async () => {
       try {
-        const response = await fetch(apiUrl("/api/properties"));
-
-        if (!response.ok) {
-          throw new Error(`Failed to load properties: ${response.status}`);
+        const res = await fetch(apiUrl("/api/properties"));
+        if (!res.ok) throw new Error(String(res.status));
+        const json = await res.json();
+        const cards: HouseCard[] = [];
+        for (const p of (json.data ?? []) as any[]) {
+          const units = Array.isArray(p.units) ? p.units : [];
+          const u = units[0];
+          const name = u?.name ?? p.name;
+          cards.push({
+            propertyId: p.id,
+            propertyName: p.name,
+            name,
+            image: u?.images?.[0] ?? p.mainImage ?? p.main_image ?? "",
+            bedrooms: u?.bedrooms ?? 0,
+            maxGuests: getMaxGuestsForUnit(name) ?? u?.maxGuests ?? 0,
+            fromPrice: getFromNightlyPrice(name, p.name, u?.basePrice ?? p.startingFrom ?? null),
+          });
         }
-
-        const json = await response.json();
-        const properties = (json.data ?? []) as Array<
-          PropertySummary & {
-            units?: Array<{
-              id: string;
-              name: string;
-              images?: string[];
-              basePrice?: number;
-              closedForCurrentPeriod?: boolean;
-            }>;
-          }
-        >;
-
-        // Flatten to one card per unit (same as /properties), then sort
-        const flattened: FeaturedPropertyCard[] = [];
-        properties.forEach((prop) => {
-          const units = prop.units ?? [];
-          if (units.length > 0) {
-            units.forEach((unit) => {
-              flattened.push({
-                id: prop.id,
-                _unitId: unit.id,
-                name: unit.name,
-                description: prop.description,
-                location: prop.location,
-                city: prop.city,
-                country: prop.country,
-                mainImage: (unit.images?.[0] ?? prop.mainImage ?? (prop as { main_image?: string }).main_image) as string,
-                unitsCount: 1,
-                startingFrom: unit.basePrice ?? prop.startingFrom ?? null,
-                closedForCurrentPeriod: !!unit.closedForCurrentPeriod,
-                parentPropertyName: prop.name,
-              });
-            });
-          } else {
-            flattened.push({ ...prop } as FeaturedPropertyCard);
-          }
-        });
-
-        setFeaturedProperties(sortByRoomOrder(flattened).slice(0, 6));
-      } catch (error) {
-        console.error("❌ [CLIENT] Error loading properties", error);
-        setPropertiesError(t("home.featured.loadError"));
+        if (!cancelled) setHouses(sortByRoomOrder(cards));
+      } catch (e) {
+        console.error("Failed to load houses", e);
+        if (!cancelled) setLoadError(true);
       } finally {
-        setPropertiesLoading(false);
+        if (!cancelled) setLoading(false);
       }
+    })();
+    return () => {
+      cancelled = true;
     };
+  }, []);
 
-    loadProperties();
-  }, [t]);
-
-  const defaultDocTitle = "LEONIDIONHOUSES - Μοναδικά Καταλύματα";
   useEffect(() => {
     document.title = t("seo.homeTitle");
-    return () => {
-      document.title = defaultDocTitle;
-    };
   }, [language, t]);
+
+  const houseTitle = (name: string) => {
+    const k = getUnitDisplayTitleKey(name);
+    return k ? t(k) : name;
+  };
+
+  const enquiryHouses: EnquiryHouse[] = houses.map((h) => ({ id: h.propertyId, name: h.name }));
+
+  const askAbout = (propertyId: string) => {
+    setSelectedHouseId(propertyId);
+    goToEnquiry();
+  };
+
+  const benefits = [
+    { icon: BadgeEuro, title: t("landing.why.price.title"), desc: t("landing.why.price.desc") },
+    { icon: HeartHandshake, title: t("landing.why.personal.title"), desc: t("landing.why.personal.desc") },
+    { icon: Waves, title: t("landing.why.beaches.title"), desc: t("landing.why.beaches.desc") },
+    { icon: ShieldCheck, title: t("landing.why.noPrepay.title"), desc: t("landing.why.noPrepay.desc") },
+  ];
+
+  const steps = [
+    { icon: BedDouble, title: t("landing.steps.1.title"), desc: t("landing.steps.1.desc") },
+    { icon: MessageSquare, title: t("landing.steps.2.title"), desc: t("landing.steps.2.desc") },
+    { icon: CalendarCheck, title: t("landing.steps.3.title"), desc: t("landing.steps.3.desc") },
+  ];
+
 
   return (
     <Layout>
-      {/* Hero Section */}
-      <div className="relative text-white overflow-hidden min-h-[85vh] flex flex-col">
-        {/* Video Background */}
+      {/* ── Hero ─────────────────────────────────────────── */}
+      <section className="relative isolate overflow-hidden text-white min-h-[88svh] flex items-end md:items-center">
         <video
           autoPlay
           muted
           loop
           playsInline
-          className="absolute inset-0 w-full h-full object-cover"
-          poster=""
+          preload="metadata"
+          poster="/newbeach.jpg"
+          className="absolute inset-0 -z-10 h-full w-full object-cover"
+          aria-hidden
         >
           <source src="/viewvideos/herosectionbackground.mp4" type="video/mp4" />
         </video>
-        {/* Dark overlay for text readability */}
-        <div className="absolute inset-0 bg-black/50" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/80 via-black/45 to-black/30" />
 
-        {/* Top-left title + tagline */}
-        <div className="absolute top-8 left-8 md:top-12 md:left-12 z-20">
-          <h1 className="text-2xl md:text-4xl font-bold text-white tracking-tight font-cavolini lowercase">
-            {t("home.hero.brandTitle")}
-          </h1>
-          <p className="text-lg md:text-xl text-white/95 font-medium tracking-wide font-cavolini mt-1">
-            {t("home.hero.tagline")}
-          </p>
-        </div>
+        <div className="container-max w-full py-14 md:py-24">
+          <div className="max-w-3xl">
+            <p className="font-cavolini lowercase text-lg md:text-xl text-white/90 mb-3">
+              {t("home.hero.brandTitle")} · {t("home.hero.tagline")}
+            </p>
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.08] tracking-tight drop-shadow-sm">
+              {t("landing.hero.title")}
+            </h1>
+            <p className="mt-5 text-lg md:text-xl text-white/90 max-w-2xl leading-relaxed">
+              {t("landing.hero.subtitle")}
+            </p>
 
-        {/* Search Bar - bottom of hero, centered */}
-        <div className="absolute bottom-8 left-0 right-0 z-20">
-          <form
-            onSubmit={handleSearch}
-            className="container-max px-4 md:px-6"
-          >
-            <div className="grid md:grid-cols-5 gap-4 md:gap-3">
-              {/* Check-in */}
-              <div className="space-y-2">
-                <label className="block text-sm font-semibold text-white/95">
-                  {t("home.search.checkIn")}
-                </label>
-                <div className="flex items-center gap-2 border border-white/30 rounded-lg px-3 py-2 bg-white/5 backdrop-blur-sm">
-                  <Calendar size={18} className="text-white/90" />
-                  <input
-                    type="date"
-                    value={checkIn}
-                    onChange={(e) => setCheckIn(e.target.value)}
-                    className="flex-1 outline-none bg-transparent text-white placeholder:text-white/60 [color-scheme:dark]"
-                  />
-                </div>
-              </div>
-
-              {/* Check-out */}
-              <div className="space-y-2">
-                <label className="block text-sm font-semibold text-white/95">
-                  {t("home.search.checkOut")}
-                </label>
-                <div className="flex items-center gap-2 border border-white/30 rounded-lg px-3 py-2 bg-white/5 backdrop-blur-sm">
-                  <Calendar size={18} className="text-white/90" />
-                  <input
-                    type="date"
-                    value={checkOut}
-                    onChange={(e) => setCheckOut(e.target.value)}
-                    className="flex-1 outline-none bg-transparent text-white placeholder:text-white/60 [color-scheme:dark]"
-                  />
-                </div>
-              </div>
-
-              {/* Guests */}
-              <div className="space-y-2">
-                <label className="block text-sm font-semibold text-white/95">
-                  {t("home.search.guests")}
-                </label>
-                <div className="flex items-center gap-2 border border-white/30 rounded-lg px-3 py-2 bg-white/5 backdrop-blur-sm">
-                  <Users size={18} className="text-white/90" />
-                  <select
-                    value={guests}
-                    onChange={(e) => setGuests(e.target.value)}
-                    className="flex-1 outline-none bg-transparent text-white"
-                  >
-                    {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-                      <option key={n} value={n} className="bg-slate-800 text-white">
-                        {n} {n === 1 ? t("common.guest") : t("common.guests")}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Search Button */}
-              <div className="flex items-end md:col-span-2">
-                <button
-                  type="submit"
-                  className="w-full btn-primary justify-center gap-2"
-                >
-                  <Search size={20} />
-                  <span className="hidden md:inline">{t("home.search.button")}</span>
-                </button>
-              </div>
+            <div className="mt-8 flex flex-col sm:flex-row gap-3">
+              <button
+                type="button"
+                onClick={goToEnquiry}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-7 py-4 text-base font-bold text-slate-900 shadow-lg hover:bg-accent/90 transition-colors min-h-12"
+              >
+                <MessageSquare size={20} aria-hidden />
+                {t("cta.requestLong")}
+              </button>
+              <a
+                href={telHref}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border-2 border-white/80 px-7 py-4 text-base font-semibold text-white hover:bg-white/10 transition-colors min-h-12"
+              >
+                <Phone size={20} aria-hidden />
+                {t("cta.call")} {CONTACT_PHONE_DISPLAY}
+              </a>
             </div>
-          </form>
-        </div>
-      </div>
 
-      {/* Featured Properties */}
-      <section className="container-max section-padding">
-        <div className="mb-12">
-          <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-4">
-            {t("home.featured.title")}
+            <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm md:text-base text-white/90">
+              {["landing.hero.chip1", "landing.hero.chip2", "landing.hero.chip3"].map((k) => (
+                <li key={k} className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
+                  {t(k)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Proof strip ─────────────────────────────────── */}
+      <section aria-label={t("landing.proof.label")} className="border-b border-border bg-primary/5">
+        <div className="container-max grid grid-cols-2 md:grid-cols-4 gap-6 py-8 text-center">
+          {[
+            { v: "2011", l: t("landing.proof.since") },
+            { v: "6", l: t("landing.proof.houses") },
+            { v: "200+", l: t("common.happyGuests") },
+            { v: "4.9", l: t("common.averageRating"), star: true },
+          ].map((s) => (
+            <div key={s.l}>
+              <div className="text-3xl md:text-4xl font-bold text-primary inline-flex items-center gap-1">
+                {s.v}
+                {s.star && <Star size={24} className="fill-accent text-accent" aria-hidden />}
+              </div>
+              <p className="text-sm md:text-base text-muted-foreground mt-1">{s.l}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ── Houses ──────────────────────────────────────── */}
+      <section id="houses" className="container-max section-padding scroll-mt-20" aria-labelledby="houses-heading">
+        <div className="max-w-2xl mb-10">
+          <h2 id="houses-heading" className="text-3xl md:text-4xl font-bold text-foreground mb-3">
+            {t("landing.houses.title")}
           </h2>
-          <p className="text-muted-foreground text-lg">
-            {t("home.featured.subtitle")}
-          </p>
+          <p className="text-muted-foreground text-lg">{t("landing.houses.subtitle")}</p>
         </div>
 
-        {propertiesLoading ? (
-          <div className="grid md:grid-cols-3 gap-6 animate-pulse">
+        {loading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
             {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="overflow-hidden rounded-xl border border-border">
-                <div className="h-64 bg-muted" />
-                <div className="p-6 space-y-2">
-                  <div className="h-6 w-3/4 bg-muted rounded" />
+              <div key={i} className="overflow-hidden rounded-2xl border border-border">
+                <div className="aspect-[4/3] bg-muted" />
+                <div className="p-5 space-y-3">
+                  <div className="h-6 w-2/3 bg-muted rounded" />
                   <div className="h-4 w-1/2 bg-muted rounded" />
+                  <div className="h-11 w-full bg-muted rounded" />
                 </div>
               </div>
             ))}
           </div>
-        ) : propertiesError ? (
-          <p className="text-destructive text-sm">{propertiesError}</p>
-        ) : featuredProperties.length === 0 ? (
-          <p className="text-muted-foreground">No properties available yet.</p>
+        ) : loadError ? (
+          <div className="rounded-2xl border border-border p-8 text-center">
+            <p className="text-muted-foreground mb-4">{t("home.featured.loadError")}</p>
+            <a href={telHref} className="btn-primary gap-2">
+              <Phone size={18} aria-hidden /> {CONTACT_PHONE_DISPLAY}
+            </a>
+          </div>
         ) : (
-          <>
-            <div className="grid md:grid-cols-3 gap-6">
-              {featuredProperties.map((property, idx) => {
-                const displayPrice = getFeaturedCardDisplayPrice(property);
-                return (
-                  <Link
-                    key={property._unitId ?? property.id}
-                    to={`/properties/${property.id}`}
-                    className="card-hover overflow-hidden group"
-                    onMouseEnter={() => fetch(apiUrl(`/api/properties/id/${property.id}`))}
-                  >
-                    {/* Image */}
-                    <div className="relative h-64 overflow-hidden bg-muted">
-                      <img
-                        src={imageUrl(property.mainImage ?? (property as { main_image?: string }).main_image)}
-                        alt={(() => {
-                          const tk = getUnitDisplayTitleKey(property.name);
-                          return tk ? t(tk) : property.name;
-                        })()}
-                        loading={idx < 3 ? "eager" : "lazy"}
-                        decoding="async"
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                      />
-                      {displayPrice != null && (
-                        <div className="absolute top-4 right-4 bg-white rounded-lg px-3 py-1 shadow-lg">
-                          <span className="text-primary font-bold">
-                            {t("property.priceFrom")} {formatCurrency(displayPrice, language)}
-                          </span>
-                          <span className="text-muted-foreground text-sm">
-                              {" "}{t("common.perNight")}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Content */}
-                    <div className="p-6">
-                      <h3 className="text-xl font-bold text-foreground mb-2">
-                        {(() => {
-                          const tk = getUnitDisplayTitleKey(property.name);
-                          return tk ? t(tk) : property.name;
-                        })()}
-                      </h3>
-                      <p className="text-muted-foreground text-sm">
-                        {property.location || `${property.city}, ${property.country}`}
-                      </p>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-
-            <div className="mt-12 text-center">
-              <Link to="/properties" className="btn-primary">
-                {t("home.featured.viewAll")}
-              </Link>
-            </div>
-          </>
-        )}
-      </section>
-
-      {/* Why Book With Us */}
-      <section className="bg-primary/5 section-padding">
-        <div className="container-max">
-          <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-12 text-center">
-            {t("home.why.title")}
-          </h2>
-
-          <div className="grid md:grid-cols-3 gap-8">
-            {amenities.map((amenity, index) => {
-              const Icon = amenity.icon;
-              return (
-                <div key={index} className="text-center">
-                  <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 rounded-full mb-4">
-                    <Icon size={32} className="text-primary" />
-                  </div>
-                  <h3 className="text-lg font-bold text-foreground mb-2">
-                    {amenity.label}
-                  </h3>
-                  <p className="text-muted-foreground">{amenity.description}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Trust Section */}
-      <section className="bg-gradient-to-r from-primary/10 via-accent/5 to-primary/10 section-padding">
-        <div className="container-max text-center">
-          <h2 className="text-2xl md:text-3xl font-bold text-foreground mb-4">
-          {t("home.trust.title")}
-        </h2>
-          <p className="text-muted-foreground text-lg mb-8 max-w-2xl mx-auto">
-            {t("home.trust.description")}
-          </p>
-          <div className="grid md:grid-cols-3 gap-8">
-            <div>
-              <div className="text-4xl font-bold text-primary mb-2">200+</div>
-              <p className="text-muted-foreground">{t("common.happyGuests")}</p>
-            </div>
-            <div>
-              <div className="text-4xl font-bold text-primary mb-2">6</div>
-              <p className="text-muted-foreground">{t("common.luxuryUnits")}</p>
-            </div>
-            <div>
-              <div className="text-4xl font-bold text-primary mb-2">4.9★</div>
-              <p className="text-muted-foreground">{t("common.averageRating")}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Better Price Inquiry CTA Section */}
-      <section className="py-16 bg-gradient-to-r from-accent/5 via-primary/10 to-accent/5">
-        <div className="container-max">
-          <div className="rounded-3xl border border-primary/15 bg-card shadow-xl overflow-hidden">
-            <div className="grid md:grid-cols-2 gap-0">
-              <div className="p-8 md:p-12 flex flex-col justify-center">
-                <div className="w-14 h-14 bg-primary/15 rounded-2xl flex items-center justify-center mb-6">
-                  <MessageSquare size={28} className="text-primary" />
-                </div>
-                <h2 className="text-2xl md:text-3xl font-bold text-foreground mb-4">
-                  {t("home.inquiry.title")}
-                </h2>
-                <p className="text-muted-foreground text-lg leading-relaxed mb-6">
-                  {t("home.inquiry.description")}
-                </p>
-                <ul className="space-y-3 mb-8">
-                  {["home.inquiry.benefit1", "home.inquiry.benefit2"].map((key) => (
-                    <li key={key} className="flex items-center gap-3 text-foreground">
-                      <CheckCircle2 size={18} className="text-primary flex-shrink-0" />
-                      <span>{t(key)}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Link to="/properties" className="btn-primary w-fit gap-2">
-                  {t("home.inquiry.cta")}
-                  <ArrowRight size={18} />
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {houses.map((h, idx) => (
+              <article
+                key={h.propertyId}
+                className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-shadow hover:shadow-lg"
+              >
+                <Link to={`/properties/${h.propertyId}`} className="relative block aspect-[4/3] overflow-hidden bg-muted">
+                  <img
+                    src={h.image ? imageUrl(h.image) : placeholderImage()}
+                    alt={houseTitle(h.name)}
+                    loading={idx < 3 ? "eager" : "lazy"}
+                    decoding="async"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    onError={(e) => {
+                      e.currentTarget.src = placeholderImage();
+                    }}
+                  />
+                  {h.fromPrice != null && (
+                    <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1.5 text-sm shadow">
+                      <span className="text-muted-foreground">{t("property.priceFrom")} </span>
+                      <strong className="text-primary">{formatCurrency(h.fromPrice, language)}</strong>
+                      <span className="text-muted-foreground"> {t("common.perNight")}</span>
+                    </span>
+                  )}
                 </Link>
-              </div>
-              <div className="hidden md:flex items-center justify-center p-12 bg-gradient-to-br from-primary/5 to-accent/10">
-                <div className="text-center space-y-6">
-                  <div className="text-6xl font-bold text-primary">-%</div>
-                  <p className="text-lg text-muted-foreground max-w-xs">{t("home.inquiry.discountNote")}</p>
+                <div className="flex flex-1 flex-col p-5">
+                  <h3 className="text-xl font-bold text-foreground">
+                    <Link to={`/properties/${h.propertyId}`} className="hover:text-primary transition-colors">
+                      {houseTitle(h.name)}
+                    </Link>
+                  </h3>
+                  <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Users size={16} className="text-primary" aria-hidden />
+                      {t("landing.houses.upTo").replace("{n}", String(h.maxGuests))}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <BedDouble size={16} className="text-primary" aria-hidden />
+                      {t("property.quickInfo.bedrooms").replace("{n}", String(h.bedrooms))}
+                    </span>
+                  </p>
+                  <div className="mt-auto pt-5 grid grid-cols-2 gap-2">
+                    <Link to={`/properties/${h.propertyId}`} className="btn-secondary px-3 py-2.5 text-sm min-h-11">
+                      {t("landing.houses.view")}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => askAbout(h.propertyId)}
+                      className="btn-primary px-3 py-2.5 text-sm min-h-11"
+                    >
+                      {t("landing.houses.ask")}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </article>
+            ))}
+          </div>
+        )}
+        <p className="mt-6 text-sm text-muted-foreground">{t("landing.houses.priceNote")}</p>
+      </section>
+
+      {/* ── Why book direct ─────────────────────────────── */}
+      <section className="section-padding bg-gradient-to-b from-primary/5 to-background" aria-labelledby="why-heading">
+        <div className="container-max grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+          <div className="relative">
+            <div className="overflow-hidden rounded-3xl shadow-2xl aspect-[4/5] sm:aspect-[5/4] lg:aspect-[4/5]">
+              <img
+                src="/newbeach2.jpg"
+                alt={t("landing.why.imageAlt")}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
             </div>
+            <div className="absolute -bottom-6 left-4 right-4 sm:left-6 sm:right-auto sm:max-w-xs rounded-2xl bg-card p-5 shadow-xl border border-border">
+              <p className="text-3xl font-bold text-primary">2011</p>
+              <p className="mt-1 text-sm text-muted-foreground">{t("landing.why.badge")}</p>
+            </div>
+          </div>
+
+          <div className="pt-6 lg:pt-0">
+            <p className="text-sm font-semibold uppercase tracking-widest text-accent">{t("landing.why.eyebrow")}</p>
+            <h2 id="why-heading" className="mt-2 text-3xl md:text-4xl font-bold text-foreground">
+              {t("landing.why.title")}
+            </h2>
+            <p className="mt-4 text-lg text-muted-foreground">{t("landing.why.subtitle")}</p>
+            <ul className="mt-8 divide-y divide-border rounded-2xl border border-border bg-card shadow-sm">
+              {benefits.map((b) => (
+                <li key={b.title} className="flex gap-4 p-5">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                    <b.icon size={22} aria-hidden />
+                  </span>
+                  <span>
+                    <span className="block text-lg font-bold text-foreground">{b.title}</span>
+                    <span className="mt-1 block text-muted-foreground leading-relaxed">{b.desc}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       </section>
 
-      {/* Private Beaches Section */}
+      {/* ── How it works ────────────────────────────────── */}
+      <section className="section-padding bg-background" aria-labelledby="steps-heading">
+        <div className="container-max">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-sm font-semibold uppercase tracking-widest text-accent">{t("landing.steps.eyebrow")}</p>
+            <h2 id="steps-heading" className="mt-2 text-3xl md:text-4xl font-bold text-foreground">
+              {t("landing.steps.title")}
+            </h2>
+          </div>
+          <ol className="relative mt-12 grid gap-6 md:grid-cols-3 md:gap-8">
+            {/* connecting line (desktop) */}
+            <span aria-hidden className="absolute left-[16.66%] right-[16.66%] top-8 hidden h-0.5 bg-gradient-to-r from-primary/20 via-primary/50 to-primary/20 md:block" />
+            {steps.map((s, i) => (
+              <li key={s.title} className="relative flex gap-4 md:flex-col md:items-center md:text-center">
+                {/* connecting line (mobile) */}
+                {i < steps.length - 1 && (
+                  <span aria-hidden className="absolute left-8 top-16 bottom-[-1.5rem] w-0.5 bg-primary/25 md:hidden" />
+                )}
+                <span className="relative z-10 flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-foreground shadow-lg">
+                  <s.icon size={26} aria-hidden />
+                </span>
+                <div className="rounded-2xl border border-border bg-card p-5 shadow-sm md:mt-6 md:w-full">
+                  <p className="text-xs font-bold uppercase tracking-wider text-accent">
+                    {t("landing.steps.stepLabel").replace("{n}", String(i + 1))}
+                  </p>
+                  <h3 className="mt-1 text-lg font-bold text-foreground">{s.title}</h3>
+                  <p className="mt-2 text-muted-foreground leading-relaxed">{s.desc}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-12 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <button type="button" onClick={goToEnquiry} className="btn-primary gap-2 min-h-12">
+              {t("cta.requestLong")}
+              <ArrowRight size={18} aria-hidden />
+            </button>
+            <a href={telHref} className="btn-secondary gap-2 min-h-12">
+              <Phone size={18} aria-hidden /> {CONTACT_PHONE_DISPLAY}
+            </a>
+          </div>
+        </div>
+      </section>
+
       <PrivateBeachesSection />
 
-      {/* CTA Section */}
-      <section className="bg-primary text-white section-padding">
-        <div className="container-max text-center">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">
-            {t("home.cta.title")}
-          </h2>
-          <p className="text-lg text-white/90 mb-8 max-w-2xl mx-auto">
-            {t("home.cta.subtitle")}
-          </p>
-          <Link
-            to="/properties"
-            className="inline-flex items-center justify-center rounded-lg bg-accent text-primary px-8 py-4 font-bold hover:bg-accent/90 transition-colors text-lg"
-          >
-            {t("home.featured.viewAll")}
+      {/* ── Enquiry ─────────────────────────────────────── */}
+      <section
+        id={ENQUIRY_ANCHOR}
+        className="scroll-mt-20 bg-gradient-to-br from-primary to-[hsl(198_60%_26%)] text-white section-padding"
+        aria-labelledby="enquiry-heading"
+      >
+        <div className="container-max grid lg:grid-cols-5 gap-10 items-start">
+          <div className="lg:col-span-2">
+            <h2 id="enquiry-heading" className="text-3xl md:text-4xl font-bold mb-4">
+              {t("landing.enquiry.title")}
+            </h2>
+            <p className="text-white/90 text-lg leading-relaxed mb-8">{t("landing.enquiry.subtitle")}</p>
+
+            <div className="space-y-3">
+              <a
+                href={telHref}
+                className="flex items-center gap-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 p-4 transition-colors"
+              >
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent text-slate-900">
+                  <Phone size={22} aria-hidden />
+                </span>
+                <span>
+                  <span className="block text-sm text-white/80">{t("landing.enquiry.callLabel")}</span>
+                  <span className="block text-xl font-bold">{CONTACT_PHONE_DISPLAY}</span>
+                </span>
+              </a>
+              <a
+                href={mailtoHref(t("enquiry.mailSubject"))}
+                className="flex items-center gap-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 p-4 transition-colors"
+              >
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white text-primary">
+                  <Mail size={22} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm text-white/80">{t("landing.enquiry.emailLabel")}</span>
+                  <span className="block text-lg font-bold break-all">{CONTACT_EMAIL}</span>
+                </span>
+              </a>
+            </div>
+
+            <ul className="mt-8 space-y-3 text-white/90">
+              <li className="flex items-start gap-3">
+                <Clock size={20} className="mt-0.5 shrink-0 text-accent" aria-hidden />
+                {t("landing.enquiry.point1")}
+              </li>
+              <li className="flex items-start gap-3">
+                <Handshake size={20} className="mt-0.5 shrink-0 text-accent" aria-hidden />
+                {t("landing.enquiry.point2")}
+              </li>
+              <li className="flex items-start gap-3">
+                <MapPin size={20} className="mt-0.5 shrink-0 text-accent" aria-hidden />
+                {t("landing.enquiry.point3")}
+              </li>
+            </ul>
+
+            <div className="mt-5 overflow-hidden rounded-2xl border border-white/20 bg-white/10 shadow-lg">
+              <iframe
+                title={t("landing.map.title")}
+                src={MAP_EMBED_URL}
+                className="block h-64 w-full md:h-72"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+              <a
+                href={CONTACT_ADDRESS_MAP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <MapPin size={16} aria-hidden /> {t("landing.map.open")}
+                </span>
+                <ArrowRight size={16} aria-hidden />
+              </a>
+            </div>
+          </div>
+
+          <div className="lg:col-span-3 rounded-3xl bg-card text-card-foreground p-5 sm:p-8 shadow-2xl">
+            <h3 className="text-2xl font-bold text-foreground mb-1">{t("landing.enquiry.formTitle")}</h3>
+            <p className="text-muted-foreground mb-6">{t("landing.enquiry.formSubtitle")}</p>
+            <EnquiryForm houses={enquiryHouses} propertyId={selectedHouseId} idPrefix="home-enq" />
+          </div>
+        </div>
+      </section>
+
+      {/* ── FAQ ─────────────────────────────────────────── */}
+      <section className="container-max section-padding max-w-3xl" aria-labelledby="faq-heading">
+        <h2 id="faq-heading" className="text-3xl md:text-4xl font-bold text-foreground mb-8 text-center">
+          {t("faq.title")}
+        </h2>
+        <FaqAccordion keys={FAQ_KEYS.slice(0, 5)} />
+        <div className="mt-6 text-center">
+          <Link to="/faq" className="inline-flex items-center gap-2 font-semibold text-primary hover:underline underline-offset-4">
+            {t("landing.faq.all")} <ArrowRight size={16} aria-hidden />
           </Link>
+        </div>
+        <div className="mt-10 text-center">
+          <p className="text-lg font-semibold text-foreground mb-4">{t("faq.contactTitle")}</p>
+          <div className="flex flex-col sm:flex-row justify-center gap-3">
+            <a href={telHref} className="btn-primary gap-2 min-h-12">
+              <Phone size={18} aria-hidden /> {CONTACT_PHONE_DISPLAY}
+            </a>
+            <a href={mailtoHref(t("enquiry.mailSubject"))} className="btn-secondary gap-2 min-h-12">
+              <Mail size={18} aria-hidden /> {CONTACT_EMAIL}
+            </a>
+          </div>
         </div>
       </section>
     </Layout>

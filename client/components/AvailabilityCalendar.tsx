@@ -60,7 +60,7 @@ export default function AvailabilityCalendar({
   onSelectDates,
   onInvalidSelection,
 }: AvailabilityCalendarProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [checkIn, setCheckIn] = useState<Date | null>(null);
   const [checkOut, setCheckOut] = useState<Date | null>(null);
@@ -233,11 +233,15 @@ export default function AvailabilityCalendar({
     return !isLocalDateInBungalowOpenSeason(date);
   };
 
-  const monthName = currentMonth.toLocaleString("default", {
+  const locale = { el: "el-GR", fr: "fr-FR", de: "de-DE", en: "en-GB" }[language] ?? "en-GB";
+  const monthName = currentMonth.toLocaleString(locale, {
     month: "long",
     year: "numeric",
   });
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  // 4 Jan 2026 was a Sunday: build Sun..Sat short names in the visitor's language.
+  const days = Array.from({ length: 7 }, (_, i) =>
+    new Date(2026, 0, 4 + i).toLocaleDateString(locale, { weekday: "short" }),
+  );
 
   const handlePrevMonth = () => {
     setCurrentMonth(
@@ -344,11 +348,11 @@ export default function AvailabilityCalendar({
       <div className="border-t border-border pt-4 space-y-2 text-xs">
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 bg-primary rounded" />
-          <span className="text-foreground">Selected dates</span>
+          <span className="text-foreground">{t("calendar.legendSelected")}</span>
         </div>
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 bg-primary/20 rounded" />
-          <span className="text-foreground">In range</span>
+          <span className="text-foreground">{t("calendar.legendInRange")}</span>
         </div>
         {occupiedRanges.length > 0 && (
           <div className="flex items-center gap-2">
@@ -370,13 +374,12 @@ export default function AvailabilityCalendar({
       {/* Selected Dates Display — hide summary when range is invalid */}
       {checkIn && checkOut && !minNightsError && !rangeContainsUnavailable && !rangeContainsOffSeason && (
         <div className="mt-6 p-4 bg-primary/5 rounded-lg">
-          <p className="text-sm text-muted-foreground mb-1">Your Dates:</p>
+          <p className="text-sm text-muted-foreground mb-1">{t("calendar.yourDates")}</p>
           <p className="font-semibold text-foreground">
-            {checkIn.toLocaleDateString()} → {checkOut.toLocaleDateString()}
+            {checkIn.toLocaleDateString(locale)} → {checkOut.toLocaleDateString(locale)}
           </p>
           <p className="text-sm text-muted-foreground mt-2">
-            {nightsBetween(checkIn, checkOut)}{" "}
-            nights
+            {nightsBetween(checkIn, checkOut)} {t("common.nights")}
           </p>
         </div>
       )}

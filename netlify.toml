@@ -13,9 +13,7 @@
 [functions."ical-sync-scheduled"]
   schedule = "*/15 * * * *"
 
-# Balance due: charge deposit bookings (1st try ≈21 days before check-in, retry ≈19 days) — same cadence as Express node-cron
-[functions."charge-scheduled-payments"]
-  schedule = "0 8 * * *"
+# Online booking retired: the balance auto-charge function was removed (no card is charged automatically).
 
 # Inbound email: poll IMAP for guest replies to inquiry emails every 5 minutes
 [functions."process-inbound-emails"]
@@ -27,12 +25,6 @@
   from = "/api/payments/webhook"
   status = 200
   to = "/.netlify/functions/stripe-webhook"
-
-[[redirects]]
-  force = true
-  from = "/api/payments/create-guest-intent"
-  status = 200
-  to = "/.netlify/functions/create-guest-payment-intent"
 
 [[redirects]]
   force = true

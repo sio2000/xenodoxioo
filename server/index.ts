@@ -18,6 +18,7 @@ import { cancelBookingRouter } from "./routes/cancel-booking";
 import { analyticsRouter } from "./routes/analytics";
 import viewVideosRouter from "./routes/viewvideos";
 import { startScheduler } from "./services/scheduler";
+import { ONLINE_BOOKING_RETIRED, RETIRED_RESPONSE, isRetiredBookingRequest } from "./lib/online-booking";
 import { errorHandler } from "./middleware/error";
 
 function validateStripeConfig() {
@@ -129,6 +130,14 @@ export function createServer() {
     next();
   });
 
+  // Online booking retired: booking/payment/charge/sign-up endpoints answer 410.
+  app.use((req, res, next) => {
+    if (isRetiredBookingRequest(req.method, req.originalUrl)) {
+      return res.status(410).json(RETIRED_RESPONSE);
+    }
+    next();
+  });
+
   app.use("/uploads", express.static(uploadsDir));
   app.use("/api/viewvideos", viewVideosRouter);
 
@@ -151,7 +160,8 @@ export function createServer() {
 
   app.use(errorHandler);
 
-  if (process.env.NODE_ENV !== "test") {
+  // Balance auto-charge scheduler stays off: no card is charged automatically any more.
+  if (process.env.NODE_ENV !== "test" && !ONLINE_BOOKING_RETIRED) {
     startScheduler();
   }
 

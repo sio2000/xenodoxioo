@@ -4,39 +4,22 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
-describe("Netlify create-guest-payment-intent - 25% / 21 days contract", () => {
-  const path = join(__dirname, "../../netlify/functions/create-guest-payment-intent.ts");
-  const source = readFileSync(path, "utf-8");
-
-  it("uses fullPaymentThresholdDays default 21", () => {
-    expect(source).toContain("fullPaymentThresholdDays = 21");
+describe("online booking retired: no Netlify function creates or charges payments", () => {
+  it("the guest payment-intent and balance-charge functions are gone", () => {
+    expect(existsSync(join(__dirname, "../../netlify/functions/create-guest-payment-intent.ts"))).toBe(false);
+    expect(existsSync(join(__dirname, "../../netlify/functions/charge-scheduled-payments.ts"))).toBe(false);
   });
 
-  it("uses depositPct default 25", () => {
-    expect(source).toContain("depositPct = 25");
-  });
-
-  it("determines FULL when daysToCheckIn <= fullPaymentThresholdDays", () => {
-    expect(source).toContain("daysToCheckIn <= fullPaymentThresholdDays");
-    expect(source).toContain("FULL");
-    expect(source).toContain("DEPOSIT");
-  });
-
-  it("charges total_price for FULL, deposit_amount for DEPOSIT", () => {
-    expect(source).toContain("effectiveType === \"FULL\"");
-    expect(source).toContain("booking.total_price");
-    expect(source).toContain("deposit_amount");
-  });
-
-  it("sets setup_future_usage for DEPOSIT (off-session balance charge)", () => {
-    expect(source).toContain("setup_future_usage");
-    expect(source).toContain("off_session");
+  it("netlify.toml no longer schedules a balance charge or routes to a payment-intent function", () => {
+    const toml = readFileSync(join(__dirname, "../../netlify.toml"), "utf-8");
+    expect(toml).not.toContain('[functions."charge-scheduled-payments"]');
+    expect(toml).not.toContain("create-guest-payment-intent");
   });
 });
 

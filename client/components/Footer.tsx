@@ -35,10 +35,10 @@ export default function Footer() {
               </li>
               <li>
                 <Link
-                  to="/properties"
+                  to="/contact#enquire"
                   className="text-muted-foreground hover:text-primary transition-colors text-sm"
                 >
-                  {t("footer.featured")}
+                  {t("cta.requestLong")}
                 </Link>
               </li>
             </ul>

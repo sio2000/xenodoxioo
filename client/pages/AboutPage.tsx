@@ -116,8 +116,8 @@ export default function About() {
           <div className="container-max">
             <div className="grid lg:grid-cols-2 gap-16 lg:gap-24 items-center">
               <motion.div
-                initial={{ opacity: 0, x: -24 }}
-                whileInView={{ opacity: 1, x: 0 }}
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-80px" }}
                 transition={{ duration: 0.6 }}
                 className="order-2 lg:order-1"
@@ -136,8 +136,8 @@ export default function About() {
                 </div>
               </motion.div>
               <motion.div
-                initial={{ opacity: 0, x: 24 }}
-                whileInView={{ opacity: 1, x: 0 }}
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-80px" }}
                 transition={{ duration: 0.6 }}
                 className="order-1 lg:order-2"

@@ -344,16 +344,3 @@ describe("contract — server/services/payment.service.ts offer flow", () => {
     expect(source).toContain("booking.user_id || GUEST_USER_ID");
   });
 });
-
-describe("contract — client checkout shows the server's split", () => {
-  const source = readFileSync(join(__dirname, "../../client/pages/Checkout.tsx"), "utf-8");
-
-  it("no longer hardcodes isFullPayment for offer links", () => {
-    expect(source).not.toContain("isFullPayment: true,");
-    expect(source).toContain("isFullPayment: offerIsFullPayment");
-  });
-
-  it("takes the payment type from the API response", () => {
-    expect(source).toContain('setPaymentType(paymentJson.data.paymentType || "FULL")');
-  });
-});

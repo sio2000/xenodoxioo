@@ -1,3 +1,5 @@
+import { landingTranslations } from "./translations-landing";
+
 export type Language = "en" | "fr" | "de" | "el";
 
 export const translations: Record<Language, Record<string, string>> = {
@@ -3876,6 +3878,11 @@ export const translations: Record<Language, Record<string, string>> = {
     "home.inquiry.discountNote": "Εξοικονόμηση για μεγαλύτερες διαμονές και γκρουπ",
   },
 };
+
+// Enquiry-first landing copy overrides older booking-era strings.
+for (const lang of Object.keys(landingTranslations) as Language[]) {
+  Object.assign(translations[lang], landingTranslations[lang]);
+}
 
 export function t(key: string, lang: Language = "en"): string {
   if (Object.prototype.hasOwnProperty.call(translations[lang] || {}, key)) {

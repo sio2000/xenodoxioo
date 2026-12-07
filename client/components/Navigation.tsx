@@ -1,195 +1,106 @@
-import { Link } from "react-router-dom";
-import { Menu, X, User, LogOut } from "lucide-react";
-import { useState, useEffect } from "react";
+import { Link, NavLink } from "react-router-dom";
+import { Menu, Phone, X } from "lucide-react";
+import { useState } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
 import LanguageSwitcher from "./LanguageSwitcher";
+import { CONTACT_PHONE_DISPLAY, telHref } from "@/lib/contact";
+import { useGoToEnquiry } from "@/lib/enquiry-nav";
+import { cn } from "@/lib/utils";
 
 export default function Navigation() {
   const [isOpen, setIsOpen] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userEmail, setUserEmail] = useState("");
   const { t } = useLanguage();
+  const goToEnquiry = useGoToEnquiry();
 
-  useEffect(() => {
-    // Check authentication status
-    const checkAuth = () => {
-      try {
-        const auth = localStorage.getItem("auth");
-        if (auth) {
-          const parsed = JSON.parse(auth);
-          setIsLoggedIn(true);
-          setUserEmail(parsed.email || "");
-        } else {
-          setIsLoggedIn(false);
-          setUserEmail("");
-        }
-      } catch {
-        setIsLoggedIn(false);
-        setUserEmail("");
-      }
-    };
+  const links = [
+    { to: "/properties", label: t("nav.properties") },
+    { to: "/about", label: t("nav.about") },
+    { to: "/faq", label: t("nav.faq") },
+    { to: "/contact", label: t("nav.contact") },
+  ];
 
-    checkAuth();
-    // Listen for storage changes
-    window.addEventListener("storage", checkAuth);
-    return () => window.removeEventListener("storage", checkAuth);
-  }, []);
-
-  const handleLogout = () => {
-    localStorage.removeItem("auth");
-    setIsLoggedIn(false);
-    setUserEmail("");
-    window.location.href = "/";
-  };
+  const linkCls = ({ isActive }: { isActive: boolean }) =>
+    cn(
+      "font-medium transition-colors hover:text-primary",
+      isActive ? "text-primary" : "text-foreground",
+    );
 
   return (
-    <nav className="sticky top-0 z-50 bg-background border-b border-border">
+    <nav className="sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85 border-b border-border">
       <div className="container-max">
         <div className="flex items-center justify-between h-16 gap-4">
-          {/* Brand title */}
-          <Link to="/" className="flex items-center flex-shrink-0 font-cavolini">
+          <Link to="/" className="flex items-center flex-shrink-0 font-cavolini" aria-label="leonidionhouses">
             <span className="text-lg sm:text-xl font-bold text-primary lowercase">
               leonidion<span className="text-accent">houses</span>
             </span>
           </Link>
 
-          {/* Desktop Menu */}
-          <div className="hidden md:flex items-center gap-8">
-            <Link
-              to="/properties"
-              className="text-foreground hover:text-primary transition-colors font-medium"
-            >
-              {t("nav.properties")}
-            </Link>
-            <Link
-              to="/about"
-              className="text-foreground hover:text-primary transition-colors font-medium"
-            >
-              {t("nav.about")}
-            </Link>
-            <Link
-              to="/contact"
-              className="text-foreground hover:text-primary transition-colors font-medium"
-            >
-              {t("nav.contact")}
-            </Link>
-            {isLoggedIn && (
-              <Link
-                to="/dashboard"
-                className="text-foreground hover:text-primary transition-colors font-medium"
-              >
-                {t("nav.myProfile")}
-              </Link>
-            )}
+          <div className="hidden lg:flex items-center gap-7">
+            {links.map((l) => (
+              <NavLink key={l.to} to={l.to} className={linkCls}>
+                {l.label}
+              </NavLink>
+            ))}
           </div>
 
-          {/* Auth & Actions */}
-          <div className="hidden md:flex items-center gap-4">
+          <div className="hidden md:flex items-center gap-3">
             <LanguageSwitcher />
-            {isLoggedIn ? (
-              <>
-                <div className="flex items-center gap-2 px-3 py-1 bg-green-100 rounded-full">
-                  <User size={16} className="text-green-600" />
-                  <span className="text-sm font-medium text-green-700">Connected</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-muted-foreground">{userEmail}</span>
-                  <button
-                    onClick={handleLogout}
-                    className="flex items-center gap-1 text-muted-foreground hover:text-primary transition-colors"
-                    title="Logout"
-                  >
-                    <LogOut size={16} />
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="text-foreground hover:text-primary transition-colors font-medium"
-                >
-                  {t("nav.signIn")}
-                </Link>
-                <Link to="/properties" className="btn-primary">
-                  {t("nav.bookNow")}
-                </Link>
-              </>
-            )}
+            <a
+              href={telHref}
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 font-semibold text-primary hover:bg-primary/5 transition-colors"
+            >
+              <Phone size={18} aria-hidden />
+              <span className="hidden xl:inline">{CONTACT_PHONE_DISPLAY}</span>
+              <span className="xl:hidden">{t("cta.call")}</span>
+            </a>
+            <button type="button" onClick={goToEnquiry} className="btn-primary px-5 py-2.5">
+              {t("cta.requestShort")}
+            </button>
           </div>
 
-          {/* Mobile: Language Switcher and Menu Button */}
-          <div className="md:hidden flex items-center gap-3">
-            <LanguageSwitcher />
+          <div className="lg:hidden flex items-center gap-2">
+            <div className="md:hidden">
+              <LanguageSwitcher />
+            </div>
             <button
-              onClick={() => setIsOpen(!isOpen)}
-              aria-label="Toggle menu"
-              className="p-2"
+              type="button"
+              onClick={() => setIsOpen((o) => !o)}
+              aria-label={isOpen ? t("nav.closeMenu") : t("nav.openMenu")}
+              aria-expanded={isOpen}
+              className="p-2.5 min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg hover:bg-muted/50"
             >
               {isOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Menu */}
         {isOpen && (
-          <div className="md:hidden pb-4 border-t border-border">
-            <Link
-              to="/properties"
-              className="block py-2 text-foreground hover:text-primary transition-colors"
-            >
-              {t("nav.properties")}
-            </Link>
-            <Link
-              to="/about"
-              className="block py-2 text-foreground hover:text-primary transition-colors"
-            >
-              {t("nav.about")}
-            </Link>
-            <Link
-              to="/contact"
-              className="block py-2 text-foreground hover:text-primary transition-colors"
-            >
-              {t("nav.contact")}
-            </Link>
-            {isLoggedIn && (
-              <Link
-                to="/dashboard"
-                className="block py-2 text-foreground hover:text-primary transition-colors"
+          <div className="lg:hidden pb-4 border-t border-border">
+            {links.map((l) => (
+              <NavLink
+                key={l.to}
+                to={l.to}
                 onClick={() => setIsOpen(false)}
+                className={({ isActive }) => cn("block py-3 text-base", linkCls({ isActive }))}
               >
-                {t("nav.myProfile")}
-              </Link>
-            )}
-            <div className="flex flex-col gap-2 pt-4 border-t border-border mt-4">
-              {isLoggedIn ? (
-                <>
-                  <div className="flex items-center gap-2 px-3 py-1 bg-green-100 rounded-full w-fit">
-                    <User size={16} className="text-green-600" />
-                    <span className="text-sm font-medium text-green-700">Connected</span>
-                  </div>
-                  <div className="text-sm text-muted-foreground">{userEmail}</div>
-                  <button
-                    onClick={handleLogout}
-                    className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors font-medium text-left"
-                  >
-                    <LogOut size={16} />
-                    Logout
-                  </button>
-                </>
-              ) : (
-                <>
-                  <Link
-                    to="/login"
-                    className="text-foreground hover:text-primary transition-colors font-medium text-left"
-                  >
-                    {t("nav.signIn")}
-                  </Link>
-                  <Link to="/properties" className="btn-primary w-full text-center">
-                    {t("nav.bookNow")}
-                  </Link>
-                </>
-              )}
+                {l.label}
+              </NavLink>
+            ))}
+            <div className="md:hidden grid grid-cols-2 gap-2 pt-4 border-t border-border mt-2">
+              <a href={telHref} className="btn-secondary gap-2 px-3">
+                <Phone size={18} aria-hidden />
+                {t("cta.call")}
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  goToEnquiry();
+                }}
+                className="btn-primary px-3"
+              >
+                {t("cta.requestShort")}
+              </button>
             </div>
           </div>
         )}

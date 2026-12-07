@@ -179,70 +179,17 @@ describe("Netlify /api/auth/register with the guard", () => {
     expect(calls).toEqual([]);
   });
 
-  it("bot posting straight to the API (old payload) ⇒ 400, zero DB calls", async () => {
-    const r = await callApi("/api/auth/register", "POST", {
-      email: "ja.x.ep.icu.7.9@gmail.com",
-      firstName: "Uuuqw",
-      lastName: "Iblmwwsq",
-      password: "12345678",
-    });
-    expect(r.status).toBe(400);
-    expect(r.json.code).toBe("FORM_TOKEN_MISSING");
-    expect(calls).toEqual([]);
-  });
-
-  it("bot filling the honeypot ⇒ looks like 201, zero DB calls", async () => {
-    const r = await callApi("/api/auth/register", "POST", {
-      ...human({ formToken: issueRegisterToken(Date.now() - 10_000) }),
-      hp_extra: "anything",
-    });
-    expect(r.status).toBe(201);
-    expect(r.json.success).toBe(true);
-    expect(calls).toEqual([]);
-  });
-
-  it("instant submit with a fresh token ⇒ 400, zero DB calls", async () => {
-    const token = await freshToken();
-    const r = await callApi("/api/auth/register", "POST", human({ formToken: token }));
-    expect(r.status).toBe(400);
-    expect(r.json.code).toBe("FORM_TOO_FAST");
-    expect(calls).toEqual([]);
-  });
-
-  it("bot-style dotted Gmail even with a valid token ⇒ 400, zero DB calls", async () => {
-    const r = await callApi("/api/auth/register", "POST", human({
-      email: "b.a.h.e.vu.la.j.50.4@gmail.com",
-      formToken: issueRegisterToken(Date.now() - 10_000),
-    }));
-    expect(r.status).toBe(400);
-    expect(r.json.code).toBe("EMAIL_TOO_MANY_DOTS");
-    expect(calls).toEqual([]);
-  });
-
-  it("a real person still registers (exists-check + insert, nothing else)", async () => {
-    const r = await callApi("/api/auth/register", "POST", human({
-      formToken: issueRegisterToken(Date.now() - 10_000),
-    }));
-    expect(r.status).toBe(201);
-    expect(r.json.success).toBe(true);
-    expect(r.json.data.email).toBe("maria.papadopoulou@gmail.com");
-    expect(calls.map((c) => c.method)).toEqual(["GET", "POST"]);
-    expect(calls.every((c) => c.url.startsWith(`${FAKE_SUPABASE}/rest/v1/users`))).toBe(true);
-  });
-
-  it("the inserted row carries no guard fields (formToken / hp_extra never reach the DB)", async () => {
-    let insertBody: any = null;
-    const prev = globalThis.fetch;
-    globalThis.fetch = (async (input: any, init: any = {}) => {
-      if ((init.method || "GET").toUpperCase() === "POST") insertBody = JSON.parse(init.body);
-      return prev(input, init);
-    }) as any;
-    try {
-      await callApi("/api/auth/register", "POST", human({ formToken: issueRegisterToken(Date.now() - 10_000) }));
-    } finally {
-      globalThis.fetch = prev;
+  it("guest sign-up is retired (enquiry-only site) ⇒ 410 for any payload, zero DB calls", async () => {
+    for (const body of [
+      { email: "ja.x.ep.icu.7.9@gmail.com", firstName: "Uuuqw", lastName: "Iblmwwsq", password: "12345678" },
+      human({ formToken: issueRegisterToken(Date.now() - 10_000) }),
+      { ...human({ formToken: issueRegisterToken(Date.now() - 10_000) }), hp_extra: "anything" },
+    ]) {
+      const r = await callApi("/api/auth/register", "POST", body);
+      expect(r.status).toBe(410);
+      expect(r.json.success).toBe(false);
     }
-    expect(Object.keys(insertBody).sort()).toEqual(["email", "first_name", "last_name", "password"]);
+    expect(calls).toEqual([]);
   });
 
   it("login and other auth routes are untouched by the guard", async () => {

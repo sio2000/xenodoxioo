@@ -10,9 +10,9 @@ import {
   Settings,
   BookOpen,
   Tag,
-  Link2,
-  Copy,
-  Check,
+  Mail,
+  Phone,
+  Inbox,
   HelpCircle,
   RefreshCw,
   type LucideIcon,
@@ -23,10 +23,10 @@ import formatCurrency from "@/lib/currency";
 import { useNavigate } from "react-router-dom";
 import PropertyManagement from "@/components/admin/PropertyManagement";
 import BookingManagement from "@/components/admin/BookingManagement";
-import UserManagement from "@/components/admin/UserManagement";
 import { AdminPaginationBar } from "@/components/admin/AdminPaginationBar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { SHOW_ONLINE_BOOKING_ADMIN } from "@/lib/admin-visibility";
 
 /** Per-section color identity: left accent, header tint, icon, and jump nav tile */
 const SECTION_ACCENTS: Record<
@@ -93,17 +93,6 @@ function InquiriesManagement({
   const [totalPages, setTotalPages] = useState(1);
   const pageSize = 7;
 
-  const [units, setUnits] = useState<{ id: string; name: string }[]>([]);
-  const [offerUnitId, setOfferUnitId] = useState("");
-  const [offerCheckIn, setOfferCheckIn] = useState("");
-  const [offerCheckOut, setOfferCheckOut] = useState("");
-  const [offerGuests, setOfferGuests] = useState(2);
-  const [offerTotal, setOfferTotal] = useState("");
-  const [generatedUrl, setGeneratedUrl] = useState("");
-  const [loadingOffer, setLoadingOffer] = useState(false);
-  const [offerError, setOfferError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
   const fetchInquiries = async () => {
     setLoading(true);
     try {
@@ -126,8 +115,6 @@ function InquiriesManagement({
 
   const viewInquiry = async (inquiry: any) => {
     setSelectedInquiry(inquiry);
-    setGeneratedUrl("");
-    setOfferError(null);
     try {
       const admin = localStorage.getItem("admin");
       const token = admin ? JSON.parse(admin).accessToken : "";
@@ -139,63 +126,7 @@ function InquiriesManagement({
         setMessages(data.data?.messages || []);
         onInquiryViewed?.();
       }
-      const propRes = await fetch(apiUrl(`/api/properties/id/${inquiry.property_id}`));
-      if (propRes.ok) {
-        const propData = await propRes.json();
-        const u = (propData.data?.units || []).map((x: any) => ({ id: x.id, name: x.name || x.unit?.name || "Unit" }));
-        setUnits(u);
-        if (u.length) setOfferUnitId(u[0].id);
-      }
-      const ci = String(inquiry.checkin_date || "").slice(0, 10);
-      const co = String(inquiry.checkout_date || "").slice(0, 10);
-      if (ci && co) {
-        setOfferCheckIn(ci);
-        setOfferCheckOut(co);
-      }
-      setOfferGuests(inquiry.guests || 2);
     } catch {}
-  };
-
-  const handleGenerateLink = async () => {
-    if (!selectedInquiry || !offerUnitId || !offerCheckIn || !offerCheckOut || !offerTotal || Number(offerTotal) < 1) {
-      setOfferError("Please fill all fields (unit, dates, total €)");
-      return;
-    }
-    setLoadingOffer(true);
-    setOfferError(null);
-    try {
-      const admin = localStorage.getItem("admin");
-      const token = admin ? JSON.parse(admin).accessToken : "";
-      const res = await fetch(apiUrl(`/api/inquiries/admin/${selectedInquiry.id}/custom-offer`), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          unitId: offerUnitId,
-          checkInDate: offerCheckIn,
-          checkOutDate: offerCheckOut,
-          guests: offerGuests,
-          customTotalEur: Number(offerTotal),
-        }),
-      });
-      const json = await res.json();
-      if (res.ok && json.data?.checkoutUrl) {
-        setGeneratedUrl(json.data.checkoutUrl);
-      } else {
-        setOfferError(json.error || "Failed to generate link");
-      }
-    } catch {
-      setOfferError("Failed to generate link");
-    } finally {
-      setLoadingOffer(false);
-    }
-  };
-
-  const copyToClipboard = () => {
-    if (generatedUrl) {
-      navigator.clipboard.writeText(generatedUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
   };
 
   const handleReply = async () => {
@@ -231,6 +162,13 @@ function InquiriesManagement({
     return m ? `${m[1]}-${m[2]}-${m[3]}` : str.slice(0, 10);
   };
 
+  // Phone is stored as a "Phone: …" line in the guest's first message (no DB column).
+  const guestPhone = (() => {
+    const first = messages.find((m: any) => m.sender_type === "guest")?.message ?? "";
+    const m = /^(?:Τηλέφωνο|Phone|Téléphone|Telefon)\s*:\s*(.+)$/m.exec(first);
+    return m ? m[1].trim() : "";
+  })();
+
   if (selectedInquiry) {
     return (
       <div>
@@ -239,11 +177,25 @@ function InquiriesManagement({
         <div className="bg-card border border-border rounded-lg p-4 mb-3">
           <h3 className="font-bold text-foreground text-base mb-1.5">{t("admin.inquiryFrom")} {selectedInquiry.guest_name}</h3>
           <p className="text-sm text-muted-foreground">{selectedInquiry.guest_email}</p>
+          {guestPhone && <p className="text-sm text-muted-foreground">{guestPhone}</p>}
           <p className="text-sm text-muted-foreground">
             {formatDateOnly(selectedInquiry.checkin_date)} - {formatDateOnly(selectedInquiry.checkout_date)} | {selectedInquiry.guests} {t("common.guests").toLowerCase()}
           </p>
           <p className="text-sm mt-1">{t("admin.propertyLabel")} <strong>{selectedInquiry.property?.name || "—"}</strong></p>
           <p className="text-sm">{t("admin.statusLabel")} <span className="font-semibold capitalize">{selectedInquiry.status?.toLowerCase().replace("_", " ")}</span></p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            {guestPhone && (
+              <a href={`tel:${guestPhone.replace(/[^\d+]/g, "")}`} className="btn-primary px-4 py-2 gap-2 text-sm">
+                <Phone size={16} aria-hidden /> {t("admin.callGuest")}
+              </a>
+            )}
+            <a
+              href={`mailto:${selectedInquiry.guest_email}?subject=${encodeURIComponent(`Leonidion Houses – ${selectedInquiry.property?.name || ""}`)}`}
+              className="btn-secondary px-4 py-2 gap-2 text-sm"
+            >
+              <Mail size={16} aria-hidden /> {t("admin.emailGuest")}
+            </a>
+          </div>
         </div>
 
         <div className="space-y-2 mb-4 max-h-80 overflow-y-auto">
@@ -258,83 +210,23 @@ function InquiriesManagement({
           ))}
         </div>
 
-        <div className="flex gap-2 mb-4">
-          <input type="text" value={replyText} onChange={(e) => setReplyText(e.target.value)}
+        <label htmlFor="admin-inquiry-reply" className="block text-sm font-semibold text-foreground mb-1.5">
+          {t("admin.replyByEmailLabel")}
+        </label>
+        <div className="flex flex-col sm:flex-row gap-2 mb-2">
+          <textarea
+            id="admin-inquiry-reply"
+            rows={3}
+            value={replyText}
+            onChange={(e) => setReplyText(e.target.value)}
             placeholder={t("admin.typeYourReply")}
-            className="flex-1 px-4 py-2 border border-border rounded-lg text-foreground" />
-          <button onClick={handleReply} disabled={sending || !replyText.trim()} className="btn-primary px-6">
+            className="flex-1 px-4 py-2 border border-border rounded-lg text-foreground bg-background resize-y"
+          />
+          <button onClick={handleReply} disabled={sending || !replyText.trim()} className="btn-primary px-6 sm:self-start">
             {sending ? t("admin.sending") : t("admin.reply")}
           </button>
         </div>
-
-        <div className="bg-card border border-border rounded-lg p-4">
-          <h4 className="font-bold text-foreground text-base mb-3 flex items-center gap-2">
-            <Link2 size={20} />
-            {language === "el" ? "Δημιουργία σύνδεσμου κράτησης" : "Create booking link"}
-          </h4>
-          <p className="text-sm text-muted-foreground mb-4">
-            {language === "el"
-              ? "Επιλέξτε ημερομηνίες και τιμή· ο σύνδεσμος οδηγεί τον επισκέπτη στο checkout. Η κράτηση δημιουργείται ΜΟΝΟ όταν πληρώσει."
-              : "Select dates and price; the link takes the guest to checkout. Booking is created ONLY when they pay."}
-          </p>
-          {units.length === 0 && (
-            <div className="mb-4 p-3 bg-muted/50 border border-border rounded-lg text-muted-foreground text-sm">
-              {t("admin.noUnitsForProperty")}
-            </div>
-          )}
-          <div className="grid md:grid-cols-2 gap-4 mb-4">
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{t("admin.room")}</label>
-              <select value={offerUnitId} onChange={(e) => setOfferUnitId(e.target.value)}
-                disabled={units.length === 0}
-                className="w-full px-4 py-2 border border-border rounded-lg text-foreground bg-background disabled:opacity-50">
-                {units.map((u) => (
-                  <option key={u.id} value={u.id}>{u.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{language === "el" ? "Έναρξη" : "Check-in"}</label>
-              <input type="date" value={offerCheckIn} onChange={(e) => setOfferCheckIn(e.target.value)}
-                className="w-full px-4 py-2 border border-border rounded-lg text-foreground bg-background" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{language === "el" ? "Λήξη" : "Check-out"}</label>
-              <input type="date" value={offerCheckOut} onChange={(e) => setOfferCheckOut(e.target.value)}
-                className="w-full px-4 py-2 border border-border rounded-lg text-foreground bg-background" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{language === "el" ? "Άτομα" : "Guests"}</label>
-              <input type="number" min={1} max={20} value={offerGuests} onChange={(e) => setOfferGuests(Number(e.target.value) || 2)}
-                className="w-full px-4 py-2 border border-border rounded-lg text-foreground bg-background" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{language === "el" ? "Συνολική τιμή (€)" : "Total price (€)"}</label>
-              <input type="number" min={1} step={0.01} value={offerTotal} onChange={(e) => setOfferTotal(e.target.value)}
-                placeholder="e.g. 350"
-                className="w-full px-4 py-2 border border-border rounded-lg text-foreground bg-background" />
-            </div>
-          </div>
-          {offerError && (
-            <div className="mb-4 p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-destructive text-sm">{offerError}</div>
-          )}
-          <button onClick={handleGenerateLink} disabled={loadingOffer || units.length === 0} className="btn-primary px-6 mb-4">
-            {loadingOffer ? (language === "el" ? "Δημιουργία..." : "Generating...") : (language === "el" ? "Δημιούργησε σύνδεσμο" : "Generate link")}
-          </button>
-          {generatedUrl && (
-            <div className="p-4 bg-muted/50 border border-border rounded-lg">
-              <label className="block text-sm font-medium text-foreground mb-2">{language === "el" ? "Σύνδεσμος (αντιγράψτε και στείλτε στον επισκέπτη)" : "Link (copy and send to guest)"}</label>
-              <div className="flex gap-2">
-                <input type="text" readOnly value={generatedUrl}
-                  className="flex-1 px-3 py-2 border border-border rounded-lg text-foreground bg-background text-sm" />
-                <button onClick={copyToClipboard} className="btn-secondary px-4 flex items-center gap-2">
-                  {copied ? <Check size={16} /> : <Copy size={16} />}
-                  {copied ? (language === "el" ? "Αντιγράφηκε" : "Copied") : (language === "el" ? "Αντιγραφή" : "Copy")}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <p className="text-xs text-muted-foreground">{t("admin.replyByEmailHelp")}</p>
       </div>
     );
   }
@@ -433,7 +325,7 @@ function AdminAreaSection({
     <section
       id={sectionId}
       aria-labelledby={titleId}
-      className="scroll-mt-20 mb-8 md:mb-10"
+      className="scroll-mt-52 mb-8 md:mb-10"
     >
       <div
         className={cn(
@@ -585,22 +477,10 @@ export default function Admin() {
 
   const statsCards = [
     {
-      label: t("admin.totalBookings"),
-      value: (stats?.totalBookings || 0).toString(),
-      icon: BookOpen,
-      color: "bg-blue-100 text-blue-700",
-    },
-    {
-      label: t("admin.revenue"),
-      value: formatCurrency(stats?.totalRevenue || 0, language),
-      icon: DollarSign,
-      color: "bg-green-100 text-green-700",
-    },
-    {
-      label: t("admin.totalUsers"),
-      value: (stats?.totalUsers || 0).toString(),
-      icon: Users,
-      color: "bg-purple-100 text-purple-700",
+      label: t("admin.newEnquiries"),
+      value: (stats?.unreadInquiriesCount || 0).toString(),
+      icon: Inbox,
+      color: "bg-cyan-100 text-cyan-700",
     },
     {
       label: t("admin.properties"),
@@ -608,9 +488,15 @@ export default function Admin() {
       icon: Settings,
       color: "bg-orange-100 text-orange-700",
     },
+    {
+      label: t("admin.bookingsHistory"),
+      value: (stats?.totalBookings || 0).toString(),
+      icon: BookOpen,
+      color: "bg-emerald-100 text-emerald-700",
+    },
   ];
 
-  const adminNavItems: {
+  const allAdminNavItems: {
     sectionId: string;
     label: string;
     icon: LucideIcon;
@@ -618,16 +504,17 @@ export default function Admin() {
     navButton: string;
   }[] = [
     {
+      sectionId: "admin-section-inquiries",
+      label: t("admin.inquiries"),
+      icon: Inbox,
+      badge: stats?.unreadInquiriesCount ?? 0,
+      navButton: SECTION_ACCENTS["admin-section-inquiries"].navButton,
+    },
+    {
       sectionId: "admin-section-dashboard",
       label: t("admin.dashboard"),
       icon: BarChart3,
       navButton: SECTION_ACCENTS["admin-section-dashboard"].navButton,
-    },
-    {
-      sectionId: "admin-section-bookings",
-      label: t("admin.bookings"),
-      icon: BookOpen,
-      navButton: SECTION_ACCENTS["admin-section-bookings"].navButton,
     },
     {
       sectionId: "admin-section-properties",
@@ -636,19 +523,17 @@ export default function Admin() {
       navButton: SECTION_ACCENTS["admin-section-properties"].navButton,
     },
     {
-      sectionId: "admin-section-users",
-      label: t("admin.users"),
-      icon: Users,
-      navButton: SECTION_ACCENTS["admin-section-users"].navButton,
-    },
-    {
-      sectionId: "admin-section-inquiries",
-      label: t("admin.inquiries"),
-      icon: Tag,
-      badge: stats?.unreadInquiriesCount ?? 0,
-      navButton: SECTION_ACCENTS["admin-section-inquiries"].navButton,
+      sectionId: "admin-section-bookings",
+      label: t("admin.bookingsHistory"),
+      icon: BookOpen,
+      navButton: SECTION_ACCENTS["admin-section-bookings"].navButton,
     },
   ];
+
+  // Online-booking sections stay in the code but are hidden (enquiries arrive by email).
+  const adminNavItems = allAdminNavItems.filter(
+    (i) => SHOW_ONLINE_BOOKING_ADMIN || i.sectionId === "admin-section-properties",
+  );
 
   const navIntro = t("admin.areasNavIntro").trim();
 
@@ -686,16 +571,17 @@ export default function Admin() {
           </div>
 
         <div className="container-max pb-8">
+          {adminNavItems.length > 1 && (
           <nav
             aria-label={t("admin.areasNavLabel")}
-            className="sticky top-0 z-20 -mx-4 px-4 py-2.5 mb-6 rounded-b-xl border-b border-primary/20 bg-gradient-to-b from-muted/90 to-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/90 shadow-sm"
+            className="sticky top-16 z-20 -mx-4 px-4 py-2.5 mb-6 rounded-b-xl border-b border-primary/20 bg-gradient-to-b from-muted/90 to-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/90 shadow-sm"
           >
             {navIntro ? (
               <p className="text-xs md:text-sm text-muted-foreground mb-3 max-w-2xl font-medium">
                 {navIntro}
               </p>
             ) : null}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
               {adminNavItems.map((item, idx) => {
                 const Icon = item.icon;
                 const badge = item.badge ?? 0;
@@ -732,7 +618,28 @@ export default function Admin() {
               })}
             </div>
           </nav>
+          )}
 
+          {SHOW_ONLINE_BOOKING_ADMIN && (
+          <AdminAreaSection
+            sectionId="admin-section-inquiries"
+            titleId="admin-heading-inquiries"
+            title={t("admin.inquiries")}
+            help={t("admin.section.inquiries.help")}
+            helpAriaLabel={t("admin.sectionHelpHint")}
+            icon={Inbox}
+            headerBadge={stats.unreadInquiriesCount > 0 ? stats.unreadInquiriesCount : undefined}
+          >
+            <InquiriesManagement
+              key={panelRefreshKey}
+              unreadCount={stats.unreadInquiriesCount}
+              onReplySent={() => fetchStats()}
+              onInquiryViewed={() => fetchStats()}
+            />
+          </AdminAreaSection>
+          )}
+
+          {SHOW_ONLINE_BOOKING_ADMIN && (
           <AdminAreaSection
             sectionId="admin-section-dashboard"
             titleId="admin-heading-dashboard"
@@ -742,7 +649,7 @@ export default function Admin() {
             icon={BarChart3}
           >
             <div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
                 {statsCards.map((stat, idx) => {
                   const Icon = stat.icon;
                   return (
@@ -863,17 +770,8 @@ export default function Admin() {
               </div>
             </div>
           </AdminAreaSection>
+          )}
 
-          <AdminAreaSection
-            sectionId="admin-section-bookings"
-            titleId="admin-heading-bookings"
-            title={t("admin.bookings")}
-            help={t("admin.section.bookings.help")}
-            helpAriaLabel={t("admin.sectionHelpHint")}
-            icon={BookOpen}
-          >
-            <BookingManagement key={panelRefreshKey} />
-          </AdminAreaSection>
 
           <AdminAreaSection
             sectionId="admin-section-properties"
@@ -886,33 +784,22 @@ export default function Admin() {
             <PropertyManagement key={panelRefreshKey} />
           </AdminAreaSection>
 
-          <AdminAreaSection
-            sectionId="admin-section-users"
-            titleId="admin-heading-users"
-            title={t("admin.users")}
-            help={t("admin.section.users.help")}
-            helpAriaLabel={t("admin.sectionHelpHint")}
-            icon={Users}
-          >
-            <UserManagement key={panelRefreshKey} />
-          </AdminAreaSection>
 
+          {SHOW_ONLINE_BOOKING_ADMIN && (
           <AdminAreaSection
-            sectionId="admin-section-inquiries"
-            titleId="admin-heading-inquiries"
-            title={t("admin.inquiries")}
-            help={t("admin.section.inquiries.help")}
+            sectionId="admin-section-bookings"
+            titleId="admin-heading-bookings"
+            title={t("admin.bookingsHistory")}
+            help={t("admin.section.bookingsHistory.help")}
             helpAriaLabel={t("admin.sectionHelpHint")}
-            icon={Tag}
-            headerBadge={stats.unreadInquiriesCount > 0 ? stats.unreadInquiriesCount : undefined}
+            icon={BookOpen}
           >
-            <InquiriesManagement
-              key={panelRefreshKey}
-              unreadCount={stats.unreadInquiriesCount}
-              onReplySent={() => fetchStats()}
-              onInquiryViewed={() => fetchStats()}
-            />
+            <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              {t("admin.bookingsHistoryNote")}
+            </p>
+            <BookingManagement key={panelRefreshKey} />
           </AdminAreaSection>
+          )}
         </div>
         </div>
     </Layout>

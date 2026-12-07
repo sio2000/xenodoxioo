@@ -1,49 +1,15 @@
 import { motion } from "framer-motion";
-import { MapPin, Phone, Mail, Send, MessageCircle } from "lucide-react";
+import { MapPin, Phone, Mail, MessageCircle } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
-import { useState } from "react";
 import Layout from "@/components/Layout";
-import { apiUrl, CONTACT_ADDRESS_MAP_URL } from "@/lib/api";
+import EnquiryForm from "@/components/EnquiryForm";
+import { CONTACT_ADDRESS_MAP_URL } from "@/lib/api";
+import { CONTACT_EMAIL, CONTACT_PHONE_DISPLAY, mailtoHref, telHref } from "@/lib/contact";
+import { ENQUIRY_ANCHOR, useGoToEnquiry } from "@/lib/enquiry-nav";
 
 export default function Contact() {
   const { t } = useLanguage();
-  const [formData, setFormData] = useState({ name: "", email: "", phone: "", message: "" });
-  const [submitted, setSubmitted] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSending(true);
-    setSendError(null);
-    try {
-      const res = await fetch(apiUrl("/api/contact"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: formData.name.trim(),
-          email: formData.email.trim(),
-          phone: formData.phone.trim() || undefined,
-          message: formData.message.trim(),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setSendError(typeof data.error === "string" ? data.error : t("contact.form.errorSend"));
-        return;
-      }
-      if (!data.success) {
-        setSendError(t("contact.form.errorSend"));
-        return;
-      }
-      setSubmitted(true);
-    } catch {
-      setSendError(t("contact.form.errorSend"));
-    } finally {
-      setSending(false);
-    }
-  };
-
+  const goToEnquiry = useGoToEnquiry();
   return (
     <Layout>
       <div className="min-h-screen bg-[#fafaf9]">
@@ -64,18 +30,26 @@ export default function Contact() {
                 className="max-w-2xl mx-auto text-center"
               >
                 <h1 className="luxury-heading text-4xl md:text-5xl lg:text-6xl text-white tracking-tight">
-                  Επικοινωνία
+                  {t("nav.contact")}
                 </h1>
                 <p className="mt-4 text-lg md:text-xl text-white/90 font-light leading-relaxed">
-                  Είμαστε εδώ για να σας βοηθήσουμε. Επικοινωνήστε μαζί μας για κρατήσεις, ερωτήσεις ή υποστήριξη concierge.
+                  {t("landing.contact.subtitle")}
                 </p>
+                <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
+                  <a href={telHref} className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-6 py-3.5 font-bold text-slate-900 hover:bg-accent/90 transition-colors min-h-12">
+                    <Phone size={18} aria-hidden /> {CONTACT_PHONE_DISPLAY}
+                  </a>
+                  <a href={mailtoHref(t("enquiry.mailSubject"))} className="inline-flex items-center justify-center gap-2 rounded-lg border-2 border-white/80 px-6 py-3.5 font-semibold text-white hover:bg-white/10 transition-colors min-h-12">
+                    <Mail size={18} aria-hidden /> {CONTACT_EMAIL}
+                  </a>
+                </div>
               </motion.div>
             </div>
           </div>
         </section>
 
         {/* Main content — form + info */}
-        <section className="pb-20 md:pb-32">
+        <section id={ENQUIRY_ANCHOR} className="scroll-mt-20 pt-12 md:pt-16 pb-20 md:pb-32">
           <div className="container-max">
             <div className="grid lg:grid-cols-5 gap-12 lg:gap-16">
               {/* Form */}
@@ -84,88 +58,13 @@ export default function Contact() {
                   initial={{ opacity: 0, y: 24 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.2 }}
-                  className="bg-white rounded-xl border border-border/60 shadow-luxury p-8 md:p-10"
+                  className="bg-white rounded-xl border border-border/60 shadow-luxury p-5 sm:p-8 md:p-10"
                 >
-                  {submitted ? (
-                    <div className="py-12 text-center">
-                      <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
-                        <Send className="w-7 h-7 text-primary" />
-                      </div>
-                      <h3 className="luxury-heading text-2xl text-foreground">{t("contact.success.title")}</h3>
-                      <p className="mt-2 text-muted-foreground">{t("contact.success.desc")}</p>
-                    </div>
-                  ) : (
-                    <>
-                      <h2 className="luxury-heading text-2xl md:text-3xl text-foreground">
-                        {t("contact.form.title")}
-                      </h2>
-                      <p className="mt-2 text-muted-foreground text-sm">
-                        {t("contact.form.subtitle")}
-                      </p>
-                      <form onSubmit={handleSubmit} className="mt-8 space-y-6">
-                        {sendError ? (
-                          <p className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-4 py-3">
-                            {sendError}
-                          </p>
-                        ) : null}
-                        <div>
-                          <label className="block text-sm font-medium text-foreground mb-1.5">
-                            {t("contact.form.name")} <span className="text-muted-foreground">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            value={formData.name}
-                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                            className="luxury-input"
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-sm font-medium text-foreground mb-1.5">
-                            {t("contact.form.email")} <span className="text-muted-foreground">*</span>
-                          </label>
-                          <input
-                            type="email"
-                            value={formData.email}
-                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                            className="luxury-input"
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-sm font-medium text-foreground mb-1.5">
-                            {t("contact.form.phone")}
-                          </label>
-                          <input
-                            type="tel"
-                            value={formData.phone}
-                            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                            placeholder={t("contact.form.phonePlaceholder")}
-                            className="luxury-input"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-sm font-medium text-foreground mb-1.5">
-                            {t("contact.form.message")} <span className="text-muted-foreground">*</span>
-                          </label>
-                          <textarea
-                            value={formData.message}
-                            onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                            rows={4}
-                            placeholder={t("contact.form.messagePlaceholder")}
-                            className="luxury-input resize-none"
-                            required
-                          />
-                        </div>
-                        <button type="submit" disabled={sending} className="luxury-btn-primary w-full disabled:opacity-60 disabled:pointer-events-none">
-                          {sending ? t("contact.form.sending") : t("contact.form.submit")}
-                        </button>
-                        <p className="text-xs text-muted-foreground text-center">
-                          {t("contact.form.privacy")}
-                        </p>
-                      </form>
-                    </>
-                  )}
+                  <h2 className="luxury-heading text-2xl md:text-3xl text-foreground">
+                    {t("landing.enquiry.formTitle")}
+                  </h2>
+                  <p className="mt-2 mb-6 text-muted-foreground">{t("landing.enquiry.formSubtitle")}</p>
+                  <EnquiryForm idPrefix="contact-enq" />
                 </motion.div>
               </div>
 
@@ -190,13 +89,13 @@ export default function Contact() {
                         {t("contact.info.address")}
                       </p>
                     </a>
-                    <a href={`tel:${t("contact.info.phone").replace(/\s/g, "")}`} className="flex gap-4 group">
+                    <a href={telHref} className="flex gap-4 group">
                       <Phone className="w-5 h-5 text-primary/80 shrink-0 mt-0.5" strokeWidth={1.25} />
                       <span className="text-foreground group-hover:text-primary transition-colors">
                         {t("contact.info.phone")}
                       </span>
                     </a>
-                    <a href="mailto:info@leonidionhouses.com" className="flex gap-4 group">
+                    <a href={mailtoHref(t("enquiry.mailSubject"))} className="flex gap-4 group">
                       <Mail className="w-5 h-5 text-primary/80 shrink-0 mt-0.5" strokeWidth={1.25} />
                       <span className="text-foreground group-hover:text-primary transition-colors">
                         {t("contact.info.email")}
@@ -267,14 +166,15 @@ export default function Contact() {
                 {t("contact.banner.body")}
               </p>
               <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center">
-                <a
-                  href="/properties"
+                <button
+                  type="button"
+                  onClick={goToEnquiry}
                   className="luxury-btn-primary"
                 >
-                  {t("contact.banner.viewProperties")}
-                </a>
+                  {t("cta.requestLong")}
+                </button>
                 <a
-                  href={`tel:${t("contact.info.phone").replace(/\s/g, "")}`}
+                  href={telHref}
                   className="inline-flex items-center justify-center border border-white/20 px-8 py-3.5 font-medium text-white rounded-md hover:bg-white/10 transition-colors"
                 >
                   {t("contact.banner.callNow")}
