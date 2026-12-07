@@ -141,7 +141,7 @@ export default function Index() {
         <div className="container-max w-full py-14 md:py-24">
           <div className="max-w-3xl">
             <p className="font-cavolini lowercase text-lg md:text-xl text-white/90 mb-3">
-              {t("home.hero.brandTitle")} · {t("home.hero.tagline")}
+              {t("home.hero.tagline")}
             </p>
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.08] tracking-tight drop-shadow-sm">
               {t("landing.hero.title")}
